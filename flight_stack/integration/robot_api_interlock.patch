@@ -1,0 +1,218 @@
+# robot_api_interlock.patch: FOR TA REVIEW (Flying Pupper final project, DESIGN.md §8)
+# Apply AFTER gemini_pupper.patch:  git apply gemini_pupper.patch && git apply robot_api_interlock.patch
+# Changes the provided robot/robot_api.py (33 added lines, nothing removed), plus a FlightInterlock
+# in lab/part7_flight.py and desk tests in robot/test_flight_tools.py.
+#
+diff --git a/lab/part7_flight.py b/lab/part7_flight.py
+index 9a2a827..a3fa018 100644
+--- a/lab/part7_flight.py
++++ b/lab/part7_flight.py
+@@ -222,3 +222,39 @@ async def hop_tool(robot: Robot, height: str, hold_seconds: float) -> Result:
+ )
+ async def land_tool(robot: Robot) -> Result:
+     return await land(robot)
++
++
++# ============================================================ robot interlock (robot_api_interlock.patch, TA review)
++class FlightInterlock:
++    """What robot/robot_api.py asks before moving the legs: is a hop under way? And: land.
++
++    "Under way" = armed, or a hop waiting for the pilot / arming / flying / landing, or
++    the pilot flying it (PASSIVE). If the service's file exists but it doesn't answer,
++    assume it is flying (fail safe). No flight code or no service running: not flying.
++    """
++
++    def armed(self) -> bool:
++        client = flight_client()
++        if client is None:
++            return False
++        try:
++            s = client.status()
++        except (RuntimeError, OSError, ValueError):
++            state_file = getattr(client, "state_file", None)
++            return state_file is None or Path(state_file).exists()
++        return bool(s.get("armed")) or s.get("state") in FLIGHT_STATES | {"PASSIVE"}
++
++    def land(self) -> str:
++        client = flight_client()
++        if client is None:
++            return "no flight code installed"
++        try:
++            return str(client.land().get("message"))
++        except (RuntimeError, OSError, ValueError) as e:
++            return f"flight service not answering ({e}); the safety pilot must land it"
++
++
++import robot_api as _robot_api  # noqa: E402
++
++if hasattr(_robot_api, "FLIGHT_INTERLOCK"):  # only with the interlock patch applied
++    _robot_api.FLIGHT_INTERLOCK = FlightInterlock()
+diff --git a/robot/robot_api.py b/robot/robot_api.py
+index 08bcb51..b2991d8 100644
+--- a/robot/robot_api.py
++++ b/robot/robot_api.py
+@@ -97,8 +97,26 @@ LEG_CONTROLLERS = {
+     "neural_controller_default_alt",
+     "neural_controller_three_legged",
+     "neural_controller_student",
++    "flight_pose_controller",  # Flying Pupper (TA review): see FLIGHT_INTERLOCK below
+ }
+ 
++# ---- Flying Pupper (final project, TA review) -------------------------------------
++# While the drone is armed, only the flight pose controller may hold the legs, no new
++# motion is queued, and stopping means landing (DESIGN.md §8). lab/part7_flight.py sets
++# FLIGHT_INTERLOCK to an object with armed() -> bool and land() -> str.
++FLIGHT_POSE_CONTROLLER = "flight_pose_controller"
++FLIGHT_INTERLOCK = None
++FLYING_MESSAGE = "the drone is armed: Pupper must hold its flight pose; ask the drone to land first"
++
++
++def flight_armed() -> bool:
++    return FLIGHT_INTERLOCK is not None and FLIGHT_INTERLOCK.armed()
++
++
++def flight_land() -> str:
++    """Ask the flight supervisor to land, if the drone is armed. '' when not flying."""
++    return FLIGHT_INTERLOCK.land() if flight_armed() else ""
++
+ LLM_CMD_RATE = 20.0  # Hz; cmd_vel_mux drops a source that is quiet for 500 ms
+ 
+ # Standing up again after a tilt e-stop: the body must be this level and this still
+@@ -284,6 +302,9 @@ class Robot:
+         asyncio.run_coroutine_threadsafe(self._on_fall(name), self.loop)
+ 
+     async def _on_fall(self, controller: str) -> None:
++        if flight_armed():  # airborne tilt is the flight supervisor's job: don't relax the legs
++            log.warning("tilt e-stop in %s while the drone is armed: ignored (the supervisor handles tilt)", controller)
++            return
+         if self.fallen:
+             return
+         self.fallen = controller
+@@ -345,6 +366,8 @@ class Robot:
+         takes the legs, waiting until the locomotion policy is ready to walk, and
+         keeping robot.state_now up to date.
+         """
++        if controller != FLIGHT_POSE_CONTROLLER and flight_armed():
++            return Result(False, f"refused: {FLYING_MESSAGE}")
+         activate = [controller] if controller else []
+         deactivate = sorted(self.leg_controllers - set(activate))
+         states = await self.controller_states()
+@@ -519,6 +542,8 @@ class Robot:
+         """
+         if self.stopped_during_call():
+             return Result(False, f"{name} not queued: a stop came in while this request was being handled")
++        if flight_armed():
++            return Result(False, f"{name} not queued: {FLYING_MESSAGE}")
+         if then is not UNCHANGED:
+             self.state_after_queue = then
+         now = time.monotonic()
+@@ -636,6 +661,9 @@ class Robot:
+ 
+     async def emergency_stop(self) -> Result:
+         """Gamepad e-stop: cancel everything and relax every leg controller."""
++        if flight_armed():  # never relax the legs in the air: land instead, legs keep the flight pose
++            res = await self.immediate_stop()
++            return Result(True, f"e-stop while flying: legs kept in flight pose; {res.message}")
+         await self.immediate_stop()
+         self.state_now = self.state_after_queue = MOTORS_IDLE  # no exit clip: the motors just relax
+         states = await self.controller_states()
+@@ -659,6 +687,9 @@ class Robot:
+         e-stop. A trick that finished and only holds its pose is left as it is.
+         """
+         self.stops += 1  # requests still being handled won't queue anything now
++        landing = flight_land()  # Flying Pupper: if the drone is armed, stop means land
++        if landing:
++            log.warning("stop while the drone is armed: %s", landing)
+         self.send_speed(0, 0, 0)  # stand still first, before anything that waits
+         running = self.current is not None and not self.current.done()
+         cleared = await self.clear_queue()
+@@ -667,6 +698,8 @@ class Robot:
+         self.state_after_queue = self.state_now  # nothing else is coming
+         await self.stop_following()
+         self.send_speed(0, 0, 0)
++        if landing:
++            return Result(True, f"stopped; drone: {landing}; {cleared.message}")
+         if not (relax_playing_trick and running):
+             return Result(True, f"stopped; {cleared.message}")
+         await asyncio.sleep(0.1)  # a job cancelled while switching to a trick may still finish the switch
+diff --git a/robot/test_flight_tools.py b/robot/test_flight_tools.py
+index 6c96dde..1a734e0 100644
+--- a/robot/test_flight_tools.py
++++ b/robot/test_flight_tools.py
+@@ -190,9 +190,76 @@ async def flight_tools() -> None:
+     flight.set_flight_client(None)
+ 
+ 
++async def interlock() -> None:
++    """robot_api.py interlocks (robot_api_interlock.patch): only with that patch applied."""
++    if not hasattr(T.robot_api, "FLIGHT_INTERLOCK"):
++        print("robot interlock: robot_api_interlock.patch not applied, skipped")
++        return
++    print("Robot interlocks while the drone is armed (robot_api_interlock.patch)")
++    check = T.check
++    rig = ready_rig()
++    try:
++        fake = FakeFlight()
++        flight.set_flight_client(fake)
++        check("the interlock is installed", isinstance(T.robot_api.FLIGHT_INTERLOCK, flight.FlightInterlock))
++        res = await rig.ts.switch_to(T.LOCOMOTION_CONTROLLER)
++        check("not flying: the legs switch as usual", res.ok, f"got {res}")
++        await rig.ts.switch_to(flight.FLIGHT_POSE_CONTROLLER)
++
++        fake.state.update(state="HOLD", armed=True)
++        res = await rig.ts.switch_to(T.LOCOMOTION_CONTROLLER)
++        check("armed: switch_to refuses any controller but the flight pose", not res.ok and "armed" in res.message,
++              f"got {res}")
++        res = await rig.ts.switch_to(None)
++        check("... including relaxing the legs", not res.ok, f"got {res}")
++        res = await rig.ts.switch_to(flight.FLIGHT_POSE_CONTROLLER)
++        check("... but the flight pose controller is allowed", res.ok, f"got {res}")
++        res = await rig.call("stand_up")
++        check("armed: motion tools are refused before anything is queued",
++              not res.ok and "not queued" in res.message and rig.ts.commands.empty(), f"got {res}")
++        res = await tools.call(rig.ts, "move", {"distance": 1.0}) if "move" in tools.TOOLS else res
++        check("... move too", not res.ok, f"got {res}")
++
++        n = len(fake.calls)
++        res = await tools.call(rig.ts, "stop", {})
++        check("armed: stop asks the drone to land", ("land",) in fake.calls[n:] and "land" in res.message,
++              f"got {res}, calls {fake.calls[n:]}")
++        n = len(fake.calls)
++        rig.robot.send("/emergency_stop", T._DataMsg())
++        await rig.settle()
++        check("armed: the gamepad e-stop lands too", ("land",) in fake.calls[n:], f"calls {fake.calls[n:]}")
++        check("... and doesn't relax the legs in the air", flight.FLIGHT_POSE_CONTROLLER in rig.robot.active(),
++              f"active {sorted(rig.robot.active())}")
++        rig.clock.now += 3.0  # past the gamepad e-stop's 2 s window
++        rig.robot.send("/rosout", T._Msg(name=flight.FLIGHT_POSE_CONTROLLER, msg=T.robot_api.ESTOP_LOG))
++        await rig.settle()
++        check("armed: a tilt e-stop doesn't relax the legs (airborne tilt is the supervisor's job)",
++              rig.ts.fallen is None and flight.FLIGHT_POSE_CONTROLLER in rig.robot.active(),
++              f"fallen {rig.ts.fallen}, active {sorted(rig.robot.active())}")
++
++        fake.state.update(state="WAIT_AUTHORITY", armed=False)
++        res = await rig.call("stand_up")
++        check("a hop waiting for the pilot also blocks leg motion", not res.ok, f"got {res}")
++
++        fake.up = False
++        fake.state_file = "/nonexistent/service.json"
++        res = await rig.call("stand_up")
++        check("no flight service running: the legs work normally", res.ok, f"got {res}")
++
++        fake.up = True
++        fake.state.update(state="LANDED", armed=False)
++        res = await rig.ts.switch_to(T.LOCOMOTION_CONTROLLER)
++        check("after landing and disarming: normal again", res.ok, f"got {res}")
++    finally:
++        rig.close()
++        flight.set_flight_client(None)
++
++
+ def main() -> None:
+     asyncio.run(flight_tools())
+     print()
++    asyncio.run(interlock())
++    print()
+     if T.FAIL:
+         print(f"{T.FAIL} check(s) failed, {T.PASS} passed.")
+         raise SystemExit(1)

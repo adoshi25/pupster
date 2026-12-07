@@ -1,0 +1,41 @@
+From fd7066c96b80f43a4607c378b83cb0209c805a91 Mon Sep 17 00:00:00 2001
+From: aruntamura <aruntamura@github.com>
+Date: Mon, 30 Nov 2026 18:08:51 -0800
+Subject: [PATCH] ARM_TEST counts as a flight under way (flight pose held,
+ stop.sh lands first) (TA review)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ lab/part7_flight.py   | 2 +-
+ robot/flight_guard.py | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/lab/part7_flight.py b/lab/part7_flight.py
+index 847c1d5..7ce63bf 100644
+--- a/lab/part7_flight.py
++++ b/lab/part7_flight.py
+@@ -43,7 +43,7 @@ FLIGHT_POSE_READY_S = 2.3
+ _client = None  # set_flight_client() replaces it (the desk tests use a fake)
+ log = logging.getLogger("behaviors")
+ REPORT_EVERY_S = 0.5  # the supervisor needs a Pupper report younger than 2 s to arm
+-FLIGHT_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "HOLD", "LANDING"}  # a hop is under way
++FLIGHT_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "HOLD", "LANDING", "ARM_TEST"}  # a hop (or the props-off arm test) is under way
+ _reporter = None  # the task that keeps reporting Pupper's readiness during a hop
+ 
+ # Pupper's own battery, read the way robot/server.py's /system/status does: the monorepo script
+diff --git a/robot/flight_guard.py b/robot/flight_guard.py
+index 1614cbc..9afb757 100644
+--- a/robot/flight_guard.py
++++ b/robot/flight_guard.py
+@@ -29,7 +29,7 @@ import urllib.request
+ from pathlib import Path
+ from typing import Callable, Optional
+ 
+-HOP_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "HOLD", "LANDING"}  # same as lab/part7_flight.py
++HOP_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "HOLD", "LANDING", "ARM_TEST"}  # same as lab/part7_flight.py
+ HERE = Path(__file__).resolve().parent
+ 
+ 
+-- 
+2.50.1 (Apple Git-155)
+

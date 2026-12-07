@@ -1,0 +1,6 @@
+<library path="flight_pose_controller">
+  <class name="flight_pose_controller/FlightPoseController" type="flight_pose_controller::FlightPoseController"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>Moves the twelve leg joints to a fixed pose and holds it; no subscriptions, no tilt e-stop.</description>
+  </class>
+</library>

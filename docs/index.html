@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pupster · the budget flying robot dog</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+/* One typeface: Instrument Serif, the wordmark's face (code stays monospace).
+   White ground, near-black ink, Pupper's red body and green legs as the accents.
+   Opening: three tall phone clips side by side (walks / flies / hovers), each at its own
+   resolution, with the wordmark laid across all three. Spacing scale: 8 16 24 40 64 128. */
+:root{color-scheme:light;--bg:#fff;--ink:#121212;--body:#2b2b2b;--mute:#777;--line:#e7e5e0;--soft:#f4f3ef;--red:#d9251b;--green:#2e9a57;
+  --serif:"Instrument Serif","Iowan Old Style",Georgia,serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --s1:8px;--s2:16px;--s3:24px;--s4:40px;--s5:64px;--s6:clamp(88px,9vw,140px);--r:12px}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--body);font:20px/1.5 var(--serif);overflow-x:clip;-webkit-font-smoothing:antialiased}
+a{color:var(--ink);text-underline-offset:4px;text-decoration-thickness:1px}
+img,video,canvas{display:block;max-width:100%}
+p{margin:0}
+.wrap{max-width:1680px;margin:0 auto;padding:0 clamp(20px,5vw,80px)}
+
+/* nav */
+nav{position:fixed;inset:0 0 auto;z-index:30;transition:background .3s,box-shadow .3s}
+nav.solid{background:rgba(255,255,255,.94);backdrop-filter:blur(10px);box-shadow:0 1px 0 var(--line)}
+nav .wrap{display:flex;align-items:center;justify-content:flex-end;gap:var(--s3);height:72px;padding-right:calc(clamp(20px,5vw,80px) + 56px)}
+nav .mark{font-size:26px;text-decoration:none;margin-right:auto;color:#fff}
+nav .links{display:flex;gap:var(--s3);font-size:18px}
+nav .links a{color:#fff;text-decoration:none;-webkit-text-stroke:.7px currentColor;text-shadow:0 1px 10px rgba(0,0,0,.35)}
+nav.solid .links a{text-shadow:none}
+nav .links a:hover,nav .links a:focus-visible{text-decoration:underline}
+nav.solid .mark,nav.solid .links a{color:var(--ink)}
+
+/* opening: title bar on white, then the three clips side by side below it (nothing laid over the video) */
+.hero{height:auto;min-height:100svh;display:flex;flex-direction:column;padding-top:72px;padding-bottom:clamp(16px,2.5vw,32px);background:#fff}
+.bar{width:100%;display:flex;justify-content:space-between;align-items:flex-end;gap:var(--s4);flex-wrap:wrap;padding-top:var(--s3);padding-bottom:28px}
+.bar h1{margin:0;font-weight:400;letter-spacing:0;font-size:clamp(60px,7.2vw,124px);line-height:.95;color:var(--ink)}
+.bar .sub{margin-top:24px;font-style:italic;font-size:clamp(22px,2vw,32px);line-height:1.1;color:var(--red)}
+.stagewrap{width:100%;flex:1 0 auto;height:clamp(460px,66svh,760px)}
+.panels{height:100%;display:flex;gap:6px;border-radius:var(--r);overflow:hidden;background:#fff}
+.panel{position:relative;flex:1 1 0;overflow:hidden;transition:flex-grow .8s cubic-bezier(.2,.7,.2,1);color:#fff}
+.panel video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.02);transition:transform 1.2s ease}
+.panels:hover .panel{flex-grow:.8}
+.panels .panel:hover{flex-grow:1.5}
+.panel:hover video{transform:scale(1.06)}
+.panel.walk video{transform:scale(1.32);transform-origin:42% 58%}
+.panel.walk:hover video{transform:scale(1.38)}
+.panel::after{content:"";position:absolute;inset:auto 0 0;height:30%;background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.55));pointer-events:none}
+.panel .lab{position:absolute;left:var(--s3);bottom:var(--s3);z-index:2;display:flex;align-items:baseline;gap:12px;font-size:clamp(26px,2.4vw,38px);font-style:italic;line-height:1}
+.panel .lab small{font-size:16px;font-style:normal;color:rgba(255,255,255,.75);letter-spacing:.06em}
+
+/* buttons */
+.btns{display:flex;gap:var(--s1);flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:var(--s1);min-height:48px;padding:0 22px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:#fff;text-decoration:none;font:20px/1 var(--serif);transition:background .15s,color .15s,border-color .15s}
+.btn:hover,.btn:focus-visible{background:var(--red);border-color:var(--red);color:#fff}
+.btn.ghost{background:transparent;color:var(--ink)}
+.btn.ghost:hover,.btn.ghost:focus-visible{background:var(--ink);color:#fff;border-color:var(--ink)}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border-radius:8px;background:var(--soft);color:var(--ink);text-decoration:none;font-size:17px;white-space:nowrap;transition:background .15s,color .15s}
+.chip:hover,.chip:focus-visible{background:var(--ink);color:#fff}
+
+/* sections */
+section{padding:var(--s6) 0}
+section+section{border-top:1px solid var(--line)}
+.head{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:var(--s4);align-items:end;margin-bottom:var(--s4)}
+.num{display:block;font-size:22px;color:var(--red);margin-bottom:var(--s1)}
+h2{font-weight:400;font-size:clamp(34px,3.4vw,54px);line-height:1;letter-spacing:-.01em;color:var(--ink);margin:0}
+h2 em{font-style:italic}
+.head p{font-size:22px;line-height:1.45;padding-bottom:8px}
+h3{font-weight:400;font-size:32px;line-height:1.1;color:var(--ink);margin:0 0 var(--s1)}
+.media{border-radius:var(--r);overflow:hidden;background:#000}
+.media video{width:100%}
+.media.yt{aspect-ratio:16/9}
+.media.yt iframe{display:block;width:100%;height:100%;border:0}
+
+/* 3D stages (design + hardware) */
+.stage3d{position:relative;background:radial-gradient(ellipse 70% 60% at 50% 38%,#ffffff 0%,#f1f0ec 60%,#e6e4de 100%);border-radius:var(--r);overflow:hidden;cursor:grab;touch-action:none}
+.stage3d:active{cursor:grabbing}
+.stage3d canvas{position:absolute;inset:0;width:100%;height:100%}
+.stage3d .hint{position:absolute;right:var(--s3);top:var(--s2);font-size:16px;color:var(--mute);pointer-events:none}
+.stage3d .tag{position:absolute;left:var(--s3);top:var(--s2);font-size:16px;color:var(--mute);pointer-events:none}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4)}
+.cad .stage3d{aspect-ratio:5/4}
+.cad{display:flex;flex-direction:column}
+.cad .row{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:var(--s3);margin-top:var(--s3)}
+.cad .row h3{margin-bottom:6px}
+.cad .row p{color:var(--body);max-width:620px}
+.cad .row .btns{margin-top:auto}
+
+/* hardware */
+.hw{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--s3)}
+.hw .stage3d{aspect-ratio:auto;min-height:520px}
+.hwleft{display:flex;flex-direction:column;gap:var(--s3)}
+.hwleft .stage3d{flex:1}
+.hwinfo{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s3);align-items:end;padding:0 var(--s1)}
+.hwinfo .cat{font-size:17px;color:var(--red)}
+.hwinfo .name{font-size:44px;line-height:1.05;color:var(--ink)}
+.hwinfo p{margin-top:6px;max-width:640px}
+.hwinfo .side{display:flex;flex-direction:column;align-items:flex-end;gap:var(--s1)}
+.hwinfo .price{font-size:34px;color:var(--ink);line-height:1}
+.tiles{display:flex;flex-direction:column;gap:var(--s3)}
+.group h4{margin:0 0 var(--s1);font-weight:400;font-size:17px;color:var(--mute);letter-spacing:.04em}
+.grid5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.tile{display:flex;flex-direction:column;gap:4px;padding:8px 8px 10px;border:1px solid transparent;border-radius:16px;background:var(--soft);cursor:pointer;text-align:left;font:16px/1.12 var(--serif);color:var(--ink);transition:background .15s,border-color .15s,transform .15s}
+.tile:hover{background:#ecebe6}
+.tile[aria-pressed="true"]{background:#fff;border-color:var(--ink);transform:translateY(-2px);box-shadow:0 8px 24px rgba(0,0,0,.08)}
+.tile .th{aspect-ratio:1;border-radius:10px;background:radial-gradient(circle at 50% 40%,#fff,#ebe9e3);display:grid;place-items:center;overflow:hidden}
+.tile .th img{width:100%;height:100%;object-fit:contain}
+.tile .th i{font-style:normal;font-size:15px;color:#aaa}
+.tile .tn{min-height:2.24em}
+.tile small{font-size:14px;color:var(--mute)}
+.tile small.real{color:var(--green)}
+.total{display:flex;justify-content:space-between;align-items:baseline;gap:var(--s3);flex-wrap:wrap;margin-top:var(--s5);padding-top:var(--s3);border-top:2px solid var(--ink)}
+.total span{font-size:22px;color:var(--ink)}
+.total b{font-weight:400;font-size:clamp(56px,6vw,96px);line-height:1;color:var(--ink)}
+
+/* build */
+.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+.steps>li{counter-increment:s;display:grid;grid-template-columns:120px minmax(0,6fr) minmax(0,4fr);gap:var(--s4);padding:var(--s4) 0;border-top:1px solid var(--line)}
+.steps>li:last-child{border-bottom:1px solid var(--line)}
+.steps>li::before{content:counter(s,decimal-leading-zero);font-size:64px;line-height:.9;color:var(--red)}
+.steps h3{margin-bottom:var(--s2)}
+.steps ul{margin:0;padding-left:22px}
+.steps ul li{margin-bottom:6px}
+.steps .links{display:flex;flex-wrap:wrap;gap:var(--s1);align-content:flex-start}
+.steps .links .lbl{width:100%;font-size:16px;color:var(--mute)}
+.steps .pics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:var(--s3);max-width:900px}
+.steps .pics figure{margin:0;display:flex;flex-direction:column;gap:6px}
+.steps .pics .ph{display:block;aspect-ratio:1;padding:12%;border-radius:10px;background:radial-gradient(circle at 50% 42%,#fff,#efeee9)}
+.steps .pics .ph.sm{padding:22%}
+.steps .pics img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 6px 8px rgba(0,0,0,.14))}
+.steps .pics figcaption{font-size:15px;line-height:1.2;color:var(--mute)}
+.claude{margin-top:var(--s5);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s4);align-items:center;padding:var(--s4);border-radius:var(--r);background:var(--soft)}
+.claude p{max-width:720px}
+.claude .note2{font-size:16px;color:var(--mute);margin-top:6px}
+button.btn{cursor:pointer}
+code{font-family:var(--mono);font-size:.72em;background:var(--soft);border-radius:6px;padding:2px 7px;overflow-wrap:anywhere}
+
+/* gemini */
+.gem{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--s4);align-items:start}
+.snip{margin-bottom:var(--s3)}
+.snip .lbl{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:var(--s1);font-size:18px;color:var(--ink)}
+.snip .lbl a{font-size:16px;color:var(--mute)}
+pre{position:relative;margin:0;background:#141414;color:#e9e9e9;padding:20px 22px;border-radius:16px;overflow-x:auto;font:13.5px/1.7 var(--mono)}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+pre .c{color:#8a8a8a}
+pre .k{color:#ff7a6e}
+pre .s{color:#8fd19e}
+.copy{position:absolute;top:10px;right:10px;min-height:32px;padding:0 14px;background:#2b2b2b;color:#eee;border:0;border-radius:8px;font:16px var(--serif);cursor:pointer}
+.say{margin-top:var(--s3);padding:var(--s3);border-radius:var(--r);background:var(--soft);font-size:22px;line-height:1.4}
+.say q{font-style:italic;color:var(--ink)}
+
+/* source */
+.links4{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s2)}
+.card{display:flex;flex-direction:column;justify-content:space-between;gap:var(--s4);min-height:190px;padding:var(--s3);border-radius:var(--r);background:var(--soft);text-decoration:none;color:var(--ink);transition:background .15s,color .15s}
+.card:hover,.card:focus-visible{background:var(--ink);color:#fff}
+.card small{font-size:17px;color:var(--mute)}
+.card:hover small,.card:focus-visible small{color:#bbb}
+.card b{font-weight:400;font-size:32px;line-height:1.08}
+
+/* vision: three tall cards, each with a small drawing of Pupster */
+.vis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s3)}
+.vcard{position:relative;display:flex;flex-direction:column;gap:var(--s1);min-height:clamp(480px,62vh,620px);padding:var(--s4) var(--s3) var(--s4);border-radius:var(--r);background:linear-gradient(180deg,#f7f6f2 0%,#efede7 100%);border:1px solid var(--line);transition:transform .25s ease,box-shadow .25s ease}
+.vcard:hover{transform:translateY(-4px);box-shadow:0 18px 40px rgba(0,0,0,.08)}
+.vcard .vn{font-size:18px;color:var(--mute)}
+.vcard .scene{width:100%;height:auto;margin:var(--s2) 0 0}
+.vcard .k{align-self:flex-start;margin-top:var(--s3);padding:6px 14px;border-radius:8px;background:var(--red);color:#fff;font-size:clamp(20px,1.6vw,24px);line-height:1.2;letter-spacing:.01em}
+.vcard h3{font-size:clamp(28px,2.4vw,38px)}
+.vcard p{font-size:19px;color:var(--body)}
+.quote{margin-top:var(--s6);text-align:center;max-width:1000px;margin-left:auto;margin-right:auto}
+.quote blockquote{margin:0 0 var(--s3);font-size:clamp(44px,5vw,80px);line-height:1.04;color:var(--ink)}
+.quote blockquote em{color:var(--red)}
+.quote p{max-width:640px;margin:0 auto;font-size:22px}
+
+footer{background:#121212;color:#bdbdbd;padding:var(--s5) 0;font-size:18px}
+footer .wrap{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));gap:var(--s4)}
+footer .mk{font-size:36px;color:#fff;line-height:1;display:block;margin-bottom:var(--s2)}
+footer h4{margin:0 0 var(--s1);font-weight:400;font-size:16px;color:#8a8a8a}
+footer ul{list-style:none;margin:0;padding:0}
+footer li{margin-bottom:4px}
+footer a{color:#fff}
+footer p{max-width:380px}
+
+.sc span{text-transform:uppercase;font-size:.74em;letter-spacing:.03em}
+.js .rv{opacity:0;transform:translateY(18px);transition:opacity .8s ease,transform .8s ease}
+.js .rv.in{opacity:1;transform:none}
+
+@media(max-width:1400px) and (min-width:1101px){.grid5{grid-template-columns:repeat(4,minmax(0,1fr))}.hw{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:1100px){
+  .head,.gem,.hw{grid-template-columns:minmax(0,1fr)}
+  .head{gap:var(--s2)}
+  .hw .stage3d{min-height:420px}
+  .grid5{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .steps>li{grid-template-columns:80px minmax(0,1fr)}
+  .steps>li::before{font-size:48px}
+  .steps .links{grid-column:2}
+  .claude{grid-template-columns:minmax(0,1fr)}
+  .steps .pics{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .links4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .vis{grid-template-columns:minmax(0,1fr)}
+  .vcard{min-height:0}
+  footer .wrap{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:760px){
+  body{font-size:18px}
+  nav .links{display:none}
+  .panels{gap:3px}
+  .bar{align-items:flex-start}
+  .hero{height:auto;min-height:100svh}
+  .stagewrap{flex:none;height:70svh}
+  .panel .lab{left:10px;bottom:12px;font-size:22px}
+  .panel .lab small{display:none}
+  .two,.links4{grid-template-columns:minmax(0,1fr)}
+  .grid5{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .hwinfo{grid-template-columns:minmax(0,1fr)}
+  .hwinfo .side{align-items:flex-start}
+  .steps>li{grid-template-columns:minmax(0,1fr);gap:var(--s2)}
+  .steps .pics{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .steps .links{grid-column:auto}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.panel,.panel video,.app img,.js .rv,.btn{transition:none}.js .rv{opacity:1;transform:none}}
+.team{margin-top:22px;font-size:clamp(19px,1.6vw,24px);color:var(--ink,#111)}.team span{display:inline-block;margin-right:14px;font-size:.72em;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.thanks{margin-top:14px;font-size:clamp(16px,1.25vw,19px);color:var(--mute)}
+.ask .quote{margin-top:0}
+
+.team .soc{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;margin-left:10px;border-radius:10px;background:transparent;border:1px solid var(--line,#ddd);color:var(--mute);vertical-align:middle;transition:background .2s,color .2s,border-color .2s,transform .2s}.team .soc svg{width:19px;height:19px}.team .soc:hover,.team .soc:focus-visible,.team .soc:active{background:var(--ink,#111);border-color:var(--ink,#111);color:#fff;transform:translateY(-2px)}.team .soc+.soc{margin-left:8px}.team .sep{display:inline-block;width:28px}
+.credits{margin-top:22px}.credits .team{margin-top:0}.credits .thanks{margin-top:12px}
+.school{margin-top:8px;font-size:clamp(17px,1.3vw,20px);color:var(--ink,#111)}
+.team{line-height:2.1}.team .lead{color:var(--red);font-size:.75em;margin-left:2px}.leadnote{margin-top:6px;font-size:clamp(17px,1.3vw,20px);color:var(--ink,#111)}.leadnote sup{color:var(--red);vertical-align:baseline;font-size:1em;margin-right:1px}
+</style>
+</head>
+<body>
+<script>document.documentElement.classList.add('js')</script>
+<nav id="nav" aria-label="Sections">
+  <div class="wrap">
+    <div class="links"><a href="#vision">Vision</a><a href="#film" id="toFilm">Demo video</a><a href="#cad">Design</a><a href="#parts">Hardware</a><a href="#build">Build</a><a href="#gemini">Gemini Pupper</a><a href="https://github.com/adoshi25/pupster/tree/main">GitHub ↗</a></div>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap bar">
+    <div><h1 class="sc" aria-label="Pupster">P<span aria-hidden="true">upster</span></h1><p class="sub">The budget flying robot dog</p><div class="credits"><p class="team"><span>Team</span>Aaryan Doshi<sup class="lead">*</sup> <a class="soc" href="https://x.com/adoshi25" aria-label="Aaryan Doshi on X"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.9 1.15h3.68l-8.04 9.19L24 22.85h-7.41l-5.8-7.58-6.64 7.58H.47l8.6-9.83L0 1.15h7.6l5.24 6.93 6.06-6.93zm-1.29 19.5h2.04L6.48 3.24H4.3l13.31 17.41z"/></svg></a><a class="soc" href="https://www.linkedin.com/in/aaryan-doshi-582666274/" aria-label="Aaryan Doshi on LinkedIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg></a><i class="sep"></i>Arun Tamura<sup class="lead">*</sup> <a class="soc" href="https://www.linkedin.com/in/arun-tamura-1061b5303/" aria-label="Arun Tamura on LinkedIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg></a><i class="sep"></i>Ryan Mago <a class="soc" href="https://www.linkedin.com/in/ryan-mago/" aria-label="Ryan Mago on LinkedIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg></a><i class="sep"></i>Harrison Lee <a class="soc" href="https://www.linkedin.com/in/han-s-lee/" aria-label="Harrison Lee on LinkedIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg></a></p><p class="school">Stanford University</p><p class="thanks">Special thanks to TAs Ankush, JC, and the CS123 course staff!</p></div></div>
+  </div>
+  <div class="wrap stagewrap"><div class="panels">
+    <div class="panel walk"><video src="media/p_walk.mp4" muted playsinline loop autoplay preload="auto"></video><div class="lab"><small>01</small>walks</div></div>
+    <div class="panel"><video src="media/p_gates.mp4" muted playsinline loop autoplay preload="auto"></video><div class="lab"><small>02</small>hovers</div></div>
+    <div class="panel"><video src="media/p_fly.mp4" muted playsinline loop autoplay preload="auto"></video><div class="lab"><small>03</small>flies</div></div>
+  </div></div>
+</header>
+
+<main>
+<section id="ask" class="ask"><div class="wrap">
+    <div class="quote rv">
+      <blockquote>Is it possible to build the <em>Tesla Roadster</em> of flying robot dogs?</blockquote>
+    </div>
+</div></section>
+<section id="vision">
+  <div class="wrap">
+    <div class="head rv"><div><span class="num">01</span><h2><em>Vision</em></h2></div></div>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="pup" viewBox="0 0 120 92">
+  <g stroke="#121212" stroke-width="2" stroke-linecap="round">
+    <line x1="14" y1="10" x2="106" y2="10"/><line x1="48" y1="12" x2="44" y2="34"/><line x1="74" y1="12" x2="78" y2="34"/>
+  </g>
+  <ellipse cx="14" cy="7" rx="13" ry="2.6" fill="#9a9a9a"/><ellipse cx="106" cy="7" rx="13" ry="2.6" fill="#9a9a9a"/>
+  <rect x="10" y="7" width="8" height="5" rx="1.5" fill="#c8302a"/><rect x="102" y="7" width="8" height="5" rx="1.5" fill="#c8302a"/>
+  <rect x="50" y="4" width="22" height="7" rx="2" fill="#121212"/>
+  <rect x="30" y="34" width="54" height="24" rx="6" fill="#c8302a"/>
+  <rect x="78" y="26" width="22" height="26" rx="5" fill="#c8302a"/><rect x="84" y="31" width="12" height="9" rx="2" fill="#1e2a3a"/>
+  <circle cx="88" cy="35.5" r="1.6" fill="#7fd0ff"/><circle cx="93" cy="35.5" r="1.6" fill="#7fd0ff"/>
+  <g fill="#2e9a57"><rect x="33" y="54" width="9" height="22" rx="4" transform="rotate(14 37 56)"/><rect x="45" y="54" width="9" height="22" rx="4" transform="rotate(-10 49 56)"/>
+  <rect x="64" y="54" width="9" height="22" rx="4" transform="rotate(12 68 56)"/><rect x="75" y="54" width="9" height="22" rx="4" transform="rotate(-12 79 56)"/></g>
+  <g fill="#121212"><circle cx="34" cy="79" r="4"/><circle cx="52" cy="78" r="4"/><circle cx="65" cy="79" r="4"/><circle cx="83" cy="78" r="4"/></g>
+</symbol></defs></svg>
+    <div class="vis">
+      <article class="vcard rv"><span class="vn">01</span>
+        <svg class="scene" viewBox="0 0 320 220" role="img" aria-label="Pupster flying over a gap between two piles of rubble">
+          <path d="M0 220 V168 L22 150 L44 160 L62 142 L86 156 L104 150 L118 170 V220Z" fill="#dcd8cf"/>
+          <path d="M202 220 V172 L220 152 L240 162 L262 146 L286 158 L320 150 V220Z" fill="#dcd8cf"/>
+          <path d="M70 140 Q160 20 250 136" fill="none" stroke="#c8302a" stroke-width="2" stroke-dasharray="4 6"/>
+          <use href="#pup" x="112" y="38" width="96" height="74"/>
+        </svg>
+        <span class="k">Search and rescue</span><h3>Walk in. Fly over. Find them.</h3>
+        <p>Legs get through rubble and doorways; the props carry it over the collapse, the flood line or the gap, with the camera on the scene and rescuers directing it by voice.</p></article>
+      <article class="vcard rv"><span class="vn">02</span>
+        <svg class="scene" viewBox="0 0 320 220" role="img" aria-label="Pupster perched on top of a wall, looking out">
+          <rect x="70" y="128" width="130" height="92" fill="#dcd8cf"/><path d="M70 128 H200" stroke="#c9c4b9" stroke-width="3"/>
+          <g stroke="#c9c4b9" stroke-width="1.5"><line x1="70" y1="158" x2="200" y2="158"/><line x1="70" y1="188" x2="200" y2="188"/><line x1="112" y1="128" x2="112" y2="158"/><line x1="156" y1="158" x2="156" y2="188"/><line x1="112" y1="188" x2="112" y2="220"/></g>
+          <use href="#pup" x="80" y="60" width="96" height="74"/>
+          <g stroke="#c8302a" stroke-width="2" stroke-dasharray="2 6" stroke-linecap="round"><line x1="172" y1="92" x2="306" y2="64"/><line x1="172" y1="96" x2="310" y2="112"/></g>
+        </svg>
+        <span class="k">Defense and security</span><h3>Reconnaissance that can perch</h3>
+        <p>Patrol on foot, quietly and for hours; hop a wall or a ledge to see further, land, and keep watching without burning the battery in the air.</p></article>
+      <article class="vcard rv"><span class="vn">03</span>
+        <svg class="scene" viewBox="0 0 320 220" role="img" aria-label="Pupster hopping up from a bridge deck to a ledge">
+          <rect x="0" y="176" width="320" height="10" fill="#dcd8cf"/><g fill="#dcd8cf"><rect x="40" y="186" width="10" height="34"/><rect x="150" y="186" width="10" height="34"/><rect x="260" y="186" width="10" height="34"/></g>
+          <rect x="214" y="92" width="106" height="84" fill="#e7e3da"/><rect x="214" y="88" width="106" height="6" fill="#dcd8cf"/>
+          <path d="M96 170 Q150 60 238 84" fill="none" stroke="#c8302a" stroke-width="2" stroke-dasharray="4 6"/>
+          <use href="#pup" x="44" y="104" width="86" height="66" opacity=".28"/>
+          <use href="#pup" x="220" y="26" width="86" height="66"/>
+        </svg>
+        <span class="k">Inspection</span><h3>Up to what's out of reach</h3>
+        <p>Walk a roof, a bridge deck or a plant floor, hop up to the ledge or pipe rack that legs can't reach, then land and keep walking on battery that flying would drain.</p></article>
+    </div>
+  </div>
+</section>
+
+<section id="film">
+  <div class="wrap">
+    <div class="head rv"><div><span class="num">02</span><h2>Demo <em>video</em></h2></div></div>
+    <div class="media yt rv"><iframe src="https://www.youtube-nocookie.com/embed/JLUI21RAcbc?rel=0" title="Pupster demo video" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+  </div>
+</section>
+
+<section id="cad">
+  <div class="wrap">
+    <div class="head rv"><div><span class="num">03</span><h2><em>Design</em></h2></div></div>
+    <div class="two">
+      <div class="cad rv"><div class="stage3d" id="cadA" aria-label="3D model of the Pupper quadruped, drag to rotate"><span class="tag">Original</span><span class="hint">Drag to turn</span></div>
+        <div class="row"><div><h3>Pupper quadruped</h3><p>The robot as designed by the Stanford CS123 team.</p></div>
+        <div class="btns"><a class="btn ghost" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/7493f5545f3401ad883d0c4b">Open in Onshape ↗</a></div></div></div>
+      <div class="cad rv"><div class="stage3d" id="cadB" aria-label="3D model of Pupster, drag to rotate"><span class="tag">Ours</span><span class="hint">Drag to turn</span></div>
+        <div class="row"><div><h3>Pupster</h3><p>Pupper with our printed mount, carbon fiber legs, a Mark4 10" quad and our flight controller electronics setup.</p></div>
+        <div class="btns"><a class="btn ghost" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13">Open in Onshape ↗</a></div></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="parts">
+  <div class="wrap">
+    <div class="head rv"><div><span class="num">04</span><h2><em>Hardware</em></h2></div>
+</div>
+    <div class="hw rv">
+      <div class="hwleft">
+        <div class="stage3d" id="hwView" aria-label="3D model of the selected part, drag to rotate"><span class="tag" id="hwIdx">01 / 15</span><span class="hint" id="hwHint">Drag to turn</span></div>
+        <div class="hwinfo"><div><div class="cat" id="hwCat"></div><div class="name" id="hwName"></div><p id="hwSpec"></p></div>
+          <div class="side"><span class="price" id="hwPrice"></span><span id="hwLink"></span></div></div>
+      </div>
+      <div class="tiles" id="tiles"></div>
+    </div>
+  </div>
+</section>
+
+<section id="build">
+  <div class="wrap">
+    <div class="head rv"><div><span class="num">05</span><h2>Build it <em>yourself</em></h2></div></div>
+    <ol class="steps">
+      <li class="rv"><div><h3>Get the parts</h3><p>Order everything in the hardware list. Charge both 6S packs on the balance charger (about an hour each) and check every cell before the first flight: one of ours arrived with a cell at 1.52 V.</p><div class="pics"><figure><span class="ph"><img src="media/parts/lipo.png" alt="6S 5200 mAh LiPo" loading="lazy"></span><figcaption>6S 5200 mAh LiPo</figcaption></figure><figure><span class="ph"><img src="media/parts/charger.png" alt="C150 charger" loading="lazy"></span><figcaption>C150 charger</figcaption></figure><figure><span class="ph"><img src="media/parts/chargelead.png" alt="XT90 charge lead" loading="lazy"></span><figcaption>XT90 charge lead</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="#parts">Parts list ↑</a><a class="chip" href="https://www.amazon.com/dp/B0D2Y26G4Q">6S 5200 mAh LiPo ↗</a><a class="chip" href="https://www.amazon.com/dp/B0H6J7DZL2">C150 charger ↗</a><a class="chip" href="https://www.amazon.com/dp/B09WMCCG28">XT90 charge lead ↗</a></div></li>
+      <li class="rv"><div><h3>Build the quad</h3><ul>
+        <li>Assemble the Mark4 10" frame. Mount the 3115 motors with M3×8 screws and blue threadlocker.</li>
+        <li>Stack the Radiolink F405 on the 55A 4-in-1 ESC (30.5 mm). Solder the XT90 pigtail and the 1000 µF capacitor to the ESC pads.</li>
+        <li>Receiver to the FC's i-BUS/SERVO side pins. GPS to UART5 (TX/RX) and I2C (compass); its cable had to be re-pinned.</li>
+        <li>Unplug connectors by the housing, never by the wires. We broke a flight controller that way.</li></ul><div class="pics"><figure><span class="ph"><img src="media/parts/frame.png" alt="Mark4 10-inch frame" loading="lazy"></span><figcaption>Mark4 10" frame</figcaption></figure><figure><span class="ph sm"><img src="media/parts/motor.png" alt="3115 900KV motor" loading="lazy"></span><figcaption>3115 900KV motor</figcaption></figure><figure><span class="ph"><img src="media/parts/stack.png" alt="F405 + 55A ESC" loading="lazy"></span><figcaption>F405 + 55A ESC</figcaption></figure><figure><span class="ph"><img src="media/parts/pigtails.png" alt="XT90 pigtails" loading="lazy"></span><figcaption>XT90 pigtails</figcaption></figure><figure><span class="ph"><img src="media/parts/m3screws.png" alt="M3 screw kit" loading="lazy"></span><figcaption>M3 screw kit</figcaption></figure><figure><span class="ph"><img src="media/parts/threadlocker.png" alt="Blue threadlocker" loading="lazy"></span><figcaption>Blue threadlocker</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://www.amazon.com/dp/B0GGMDRL9F">Mark4 frame ↗</a><a class="chip" href="https://www.amazon.com/dp/B0FF4MKLWS">3115 motors ↗</a><a class="chip" href="https://www.amazon.com/dp/B0FL2L4BWL">F405 stack ↗</a><a class="chip" href="https://www.amazon.com/dp/B0F7XRBZWV">XT90 pigtails ↗</a><a class="chip" href="https://www.amazon.com/dp/B0FG2BRXL3">M3 screws ↗</a><a class="chip" href="https://www.amazon.com/dp/B0002UEMZ2">Threadlocker ↗</a></div></li>
+      <li class="rv"><div><h3>Flash ArduPilot</h3><p>Download <code>arducopter_with_bl.hex</code> (Copter → stable → RadiolinkF405). Betaflight's flasher refuses it, so use INAV Configurator: hold BOOT for DFU mode, full chip erase, flash. Later updates go through QGroundControl. Only one app can hold the USB port at a time.</p><div class="pics"><figure><span class="ph"><img src="media/parts/stack.png" alt="F405 + 55A ESC" loading="lazy"></span><figcaption>F405 + 55A ESC</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://firmware.ardupilot.org/Copter/stable/RadiolinkF405/">ArduCopter firmware ↗</a><a class="chip" href="https://github.com/iNavFlight/inav-configurator/releases">INAV Configurator ↗</a></div></li>
+      <li class="rv"><div><h3>Set it up in QGroundControl</h3><ul>
+        <li>Set <code>AHRS_ORIENTATION = Roll180</code> and <code>COMPASS_ORIENT = Pitch180</code>.</li>
+        <li>Calibrate the accelerometer and level horizon indoors, the compass outside away from metal, then the radio. Reboot after each.</li>
+        <li>Props-out motor layout. Run the motor test at 6% with props off and check every corner spins the right way.</li></ul><div class="pics"><figure><span class="ph"><img src="media/parts/stack.png" alt="F405 + 55A ESC" loading="lazy"></span><figcaption>F405 + 55A ESC</figcaption></figure><figure><span class="ph sm"><img src="media/parts/motor.png" alt="3115 900KV motor" loading="lazy"></span><figcaption>3115 900KV motor</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://docs.qgroundcontrol.com/master/en/qgc-user-guide/getting_started/download_and_install.html">QGroundControl ↗</a><a class="chip" href="https://ardupilot.org/copter/docs/common-accelerometer-calibration.html">Accel calibration ↗</a><a class="chip" href="https://ardupilot.org/copter/docs/connect-escs-and-motors.html">Motor order &amp; test ↗</a></div></li>
+      <li class="rv"><div><h3>Bind the remote</h3><p>FlySky FS-i6X, receiver output set to S.BUS. Knob VrA arms (full right) and disarms (full left); knob VrB picks Stabilize, AltHold or Loiter. Remote on before the battery goes in; battery out before the remote goes off.</p><div class="pics"><figure><span class="ph"><img src="media/parts/flysky.png" alt="FS-i6X + iA6B" loading="lazy"></span><figcaption>FS-i6X + iA6B</figcaption></figure><figure><span class="ph"><img src="media/parts/aa.png" alt="AA batteries" loading="lazy"></span><figcaption>AA batteries</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://www.amazon.com/dp/B0744DPPL8">FS-i6X + FS-iA6B ↗</a><a class="chip" href="https://www.amazon.com/dp/B00O869KJE">AA batteries ↗</a></div></li>
+      <li class="rv"><div><h3>Print and mount</h3><ul>
+        <li>Print the current set on a Bambu Lab X1 Carbon (0.4 mm nozzle) in Bambu PLA Basic: 0.20 mm Standard, 4 walls, 40% gyroid. Print every part exactly as it imports; don't auto-orient.</li>
+        <li>Front brackets v15 (L and R): supports off, 6 mm brim, standing upright with the cup on top. Adapter plate v7b and rear clamp plate v8: flat side down, no supports. Tube rings: 2 per new front tube, open end up.</li>
+        <li>Prop guards for first flights: half A with tree supports and half B upside down, 4 of each; or one piece on a 280 mm bed.</li>
+        <li>Cut the carbon tube: front legs 2 &times; 77.9 mm, rear legs 2 &times; 94.3 mm. Put tube rings on both ends of the front tubes.</li>
+        <li>Rear clamp: 4 &times; M2.5&times;8 (reuse the back clamps' screws). Front brackets: 2 &times; M2.5&times;14 each, through Pupper's own cable clamp. Adapter plate: M3 arm screws 5 mm longer than stock, with washers.</li>
+        <li>Sand and clean every glued surface, use slow-cure epoxy, assemble with the drone level and let it cure 24 hours. Keep a safety cord from the frame to Pupper's handle for the first flights.</li></ul><div class="pics"><figure><span class="ph"><img src="media/parts/tubes.png" alt="Carbon tubes" loading="lazy"></span><figcaption>Carbon tubes</figcaption></figure><figure><span class="ph"><img src="media/parts/epoxy.png" alt="5-minute epoxy" loading="lazy"></span><figcaption>5-minute epoxy</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13">Parts in Onshape ↗</a><a class="chip" href="https://www.amazon.com/dp/B0DNDQ4JFD">Bambu PLA Basic ↗</a><a class="chip" href="https://www.amazon.com/dp/B0BWS25VCP">Carbon tubes ↗</a><a class="chip" href="https://www.amazon.com/dp/B0D51GPVTH">5-min epoxy ↗</a></div></li>
+      <li class="rv"><div><h3>Fly</h3><p>Drone alone first, then with Pupper on a tether. Hover in AltHold, then Loiter once GPS has 8 or more satellites. Our first stable flight with Pupper was Nov 30 at 11:47 AM, at about 8% throttle intensity. Expect about 5 minutes per pack.</p><div class="pics"><figure><span class="ph"><img src="media/parts/lipo.png" alt="6S 5200 mAh LiPo" loading="lazy"></span><figcaption>6S 5200 mAh LiPo</figcaption></figure><figure><span class="ph"><img src="media/parts/flysky.png" alt="FS-i6X + iA6B" loading="lazy"></span><figcaption>FS-i6X + iA6B</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://github.com/adoshi25/pupster/blob/main/flight_stack/docs/TEST_CARD_loiter_hover.md">Loiter hover test card ↗</a><a class="chip" href="https://github.com/adoshi25/pupster/blob/main/HANDOFF.md">Full handoff notes ↗</a></div></li>
+    </ol>
+    <div class="claude rv">
+      <div><h3>Build it with Claude</h3><p>Start a Claude chat that already knows the whole setup (parts, wiring, settings, the code and the safety rules) to plan your build, debug a wiring problem or adapt it to your own robot.</p><p class="note2" id="feedNote" aria-live="polite">Opens a new Claude chat with the whole setup already filled in. It's also copied to your clipboard, in case you need to paste it.</p></div>
+      <div class="btns"><a class="btn" id="feedClaude" href="https://claude.ai/new" target="_blank" rel="noopener">Build it with Claude ↗</a></div>
+    </div>
+  </div>
+</section>
+
+<section id="gemini">
+  <div class="wrap">
+    <div class="head rv"><div><span class="num">06</span><h2>Gemini <em>Pupper</em></h2></div>
+      <p>Talk to Pupper and it flies. Gemini Live calls a <em>hop</em> tool on Pupper's Raspberry Pi; our flight service turns it into one short, bounded hop, and a safety pilot confirms with a switch.</p></div>
+    <div class="gem">
+      <div class="rv">
+        <div class="snip"><div class="lbl"><span>1 · Install on the Pupper</span></div>
+<pre><button class="copy" type="button">Copy</button><code>git clone https://github.com/adoshi25/pupster.git ~/gemini_pupper
+cd ~/gemini_pupper &amp;&amp; robot/setup.sh
+cd flight_stack &amp;&amp; python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt</code></pre></div>
+        <div class="snip"><div class="lbl"><span>2 · Every flight</span></div>
+<pre><button class="copy" type="button">Copy</button><code><span class="c"># drone on the Pi's USB, GPS locked, mode on Loiter</span>
+cd ~/gemini_pupper/flight_stack
+.venv/bin/python -m flight.service \
+  --serial /dev/serial/by-id/usb-ArduPilot_* --supervised-flight-test
+cd ~/gemini_pupper &amp;&amp; robot/start.sh --kiosk</code></pre></div>
+        <div class="say">3 · Say <q>Pupper, hover.</q> Pupper takes its flight pose, Gemini tells you what's next, and the pilot flips authority on. <q>Pupper, land</q> works any time, and <q>Pupper, fly over the fountain</q> uses cross.</div>
+      </div>
+      <div class="rv">
+        <div class="snip"><div class="lbl"><span>The tool Gemini calls</span><a href="https://github.com/adoshi25/pupster/blob/main/lab/part7_flight.py">lab/part7_flight.py ↗</a></div>
+<pre><code><span class="k">@tool</span>(
+    <span class="s">"hop"</span>,
+    <span class="s">"Pupper is attached under a drone. Use this when the user asks Pupper to hover,"</span>
+    <span class="s">" fly, take off or hop: one short pilot-supervised hop, a low hover. Arm, climb"</span>
+    <span class="s">" gently to the height, hold, land, disarm."</span> + FLIGHT_RULES,
+    height=Param(<span class="s">"string"</span>, <span class="s">"Height in metres: 0.5 (default), or 1.0 if the user asks to go higher."</span>,
+                 enum=FLIGHT_HEIGHTS),
+    hold_seconds=Param(<span class="s">"number"</span>, <span class="s">"How long to hover at the height, 0 to 5 seconds."</span>),
+)
+<span class="k">async def</span> hop_tool(robot, height, hold_seconds):
+    <span class="k">return await</span> hop(robot, height, hold_seconds)
+
+<span class="c"># also: cross (fly forward over an obstacle, land on the far side),</span>
+<span class="c"># flight_pose and flight_status</span></code></pre></div>
+        <div class="btns"><a class="btn" href="https://github.com/adoshi25/pupster/tree/main">View the code on GitHub ↗</a><a class="btn ghost" href="https://github.com/adoshi25/pupster/tree/main/flight_stack">Flight stack ↗</a></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="code">
+  <div class="wrap">
+    <div class="head rv"><div><span class="num">07</span><h2>Code &amp; <em>CAD</em></h2></div>
+      <p>Gemini Pupper was created by Peng Xu (Google DeepMind) for CS123; Pupper by the CS123 team. Our flight additions are in the pupster repo.</p></div>
+    <div class="links4 rv">
+      <a class="card" href="https://github.com/adoshi25/pupster/tree/main"><small>GitHub ↗</small><b>adoshi25/pupster</b></a>
+      <a class="card" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/7493f5545f3401ad883d0c4b"><small>Onshape ↗ · public</small><b>Original Pupper (CS123)</b></a>
+      <a class="card" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13"><small>Onshape ↗ · public</small><b>Pupster</b></a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div><span class="mk">Pupster</span><p>The budget flying robot dog. Stanford CS123, Fall 2026. Pupper by the CS123 team; Gemini Pupper by Peng Xu, Google DeepMind.</p></div>
+    <div><h4>Project</h4><ul><li><a href="#film">Demo video</a></li><li><a href="#parts">Hardware</a></li><li><a href="#vision">Vision</a></li></ul></div>
+    <div><h4>Build</h4><ul><li><a href="#build">Step by step</a></li><li><a href="#gemini">Gemini Pupper</a></li><li><a href="#cad">CAD</a></li></ul></div>
+    <div><h4>Source</h4><ul><li><a href="https://github.com/adoshi25/pupster/tree/main">GitHub ↗</a></li><li><a href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13">Onshape ↗</a></li></ul></div>
+  </div>
+</footer>
+
+<script type="text/plain" id="setupText">I want to build Pupster, the budget flying robot dog: a Stanford CS123 Pupper quadruped with a 10-inch quadcopter mounted on its back, flown by an ArduPilot flight controller and commanded by voice through Gemini Pupper. Please help me plan and build it, step by step, and check my work as I go. Here is the full setup that worked.
+
+Code: https://github.com/adoshi25/pupster/tree/main (lab/part7_flight.py has the Gemini tools hop, cross, flight_pose and flight_status; flight_stack/ has the flight supervisor; HANDOFF.md and flight_stack/docs/TEST_CARD_loiter_hover.md have the full notes).
+CAD (Onshape, public): original Pupper https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/7493f5545f3401ad883d0c4b , Pupster mounted https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13 (instances are named BUY, CUT or PRINT)
+
+Parts used:
+- Pupper quadruped (CS123), about 3.7 kg
+- Mark4 V2 10" 425 mm carbon frame (3TVol), 30.5 mm stack
+- 4x Deeahdah PRO 3115 900KV motors (bought 5, one spare), M3x8 screws + blue threadlocker
+- HQProp MacroQuad 10x5x3 tri-blade props, 2 CW + 2 CCW
+- Radiolink F405 flight controller on a Flycolor 55A 4-in-1 ESC, ArduCopter 4.7; XT90 pigtail and a 1000 uF 35 V capacitor on the ESC pads
+- SEQURE M10-25Q GPS with QMC5883 compass on UART5 + I2C
+- FlySky FS-i6X transmitter + FS-iA6B receiver (S.BUS), 4x AA
+- 2x OVONIC 6S 5200 mAh 100C LiPo, XT90 (about 5 min of flight each); Haisito C150 balance charger + XT90-to-banana lead; LiPo safe bag
+- Printed mount, Bambu PLA Basic on a Bambu X1 Carbon (0.20 mm, 4 walls, 40% gyroid, print as imported): front brackets v15 L and R, frame adapter plate v7b, rear clamp plate v8, tube rings (2 per front tube), optional prop guards. Carbon tube 10x8 mm cut to 2x 77.9 mm (front) and 2x 94.3 mm (rear), slow-cure epoxy into the cups, 24 h cure. Screws: 4x M2.5x8 rear clamp, 2x M2.5x14 per front bracket through Pupper's cable clamp, M3 arm screws 5 mm longer than stock for the adapter plate
+Total about 5.7 kg (12.5 lb) with Pupper.
+
+Steps and settings that worked:
+1. Check every LiPo cell before flying (one of ours arrived with a cell at 1.52 V). About an hour per charge.
+2. Build the quad. Receiver to the FC's i-BUS/SERVO side pins; GPS to UART5 (its cable had to be re-pinned). Unplug connectors by the housing, never the wires.
+3. Flash arducopter_with_bl.hex (Copter, stable, RadiolinkF405) with INAV Configurator in DFU mode with a full chip erase; Betaflight's flasher refuses it. Later updates through QGroundControl.
+4. QGroundControl: AHRS_ORIENTATION = Roll180, COMPASS_ORIENT = Pitch180. Calibrate accelerometer and level indoors, compass outside, then the radio; reboot after each. Props-out motor layout; motor test at 6% with props off.
+5. Remote: knob VrA arms (full right) and disarms (full left); knob VrB selects Stabilize, AltHold or Loiter. Remote on before the battery, battery out before the remote goes off.
+6. Mount: rear clamp and front brackets screw to Pupper, adapter plate screws under the quad's bottom plate, so the drone comes off in minutes.
+7. Fly the drone alone first, then with Pupper on a tether. AltHold, then Loiter with 8+ GPS satellites. Our first stable flight with Pupper was at about 8% throttle intensity.
+
+Gemini Pupper: on the Pupper run robot/setup.sh, then in flight_stack create a venv and pip install -r requirements.txt. Each flight: .venv/bin/python -m flight.service --serial /dev/serial/by-id/usb-ArduPilot_* --supervised-flight-test, then robot/start.sh --kiosk. Say "Pupper, hover" (hop to 0.5 or 1.0 m, hold up to 5 s, land) or "Pupper, fly over the fountain" (cross).
+
+Safety rules: always fly with a human safety pilot holding the transmitter; the flight supervisor only overrides throttle, every phase has a timeout, nothing flies until the pilot flips the authority switch, and ArduPilot's failsafe lands it if the Pi or service dies.
+
+Start by asking me what I already have and where I am in the build.</script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/geometries/RoundedBoxGeometry.js"></script>
+<script src="app3d.js"></script>
+<script>
+{
+const nav=document.getElementById('nav');
+const onScroll=()=>nav.classList.add('solid');
+addEventListener('scroll',onScroll,{passive:true});onScroll();
+const rvs=document.querySelectorAll('.rv');
+if('IntersectionObserver' in window){const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{rootMargin:'0px 0px -8% 0px'});rvs.forEach(r=>io.observe(r));}
+else rvs.forEach(r=>r.classList.add('in'));
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)document.querySelectorAll('.panel video').forEach(v=>{v.removeAttribute('autoplay');v.pause()});
+
+/* smooth glide to the demo video, then start it */
+const toFilm=document.getElementById('toFilm');
+if(toFilm)toFilm.addEventListener('click',e=>{
+  const sec=document.getElementById('film');const vid=sec.querySelector('.media');
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  e.preventDefault();
+  sec.querySelectorAll('.rv').forEach(r=>r.classList.add('in'));
+  const y0=scrollY,y1=vid.getBoundingClientRect().top+scrollY-Math.max(90,(innerHeight-vid.getBoundingClientRect().height)/2);
+  const dur=1100,t0=performance.now();const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+  document.documentElement.style.scrollBehavior='auto';
+  (function step(t){const k=Math.min(1,(t-t0)/dur);scrollTo(0,y0+(y1-y0)*ease(k));
+    if(k<1)requestAnimationFrame(step);else{document.documentElement.style.scrollBehavior='';history.replaceState(null,'','#film');}})(t0);
+});
+
+const feed=document.getElementById('feedClaude');
+if(feed){
+  const setup=document.getElementById('setupText').textContent.trim();
+  feed.href='https://claude.ai/new?q='+encodeURIComponent(setup);
+  feed.addEventListener('click',()=>{try{navigator.clipboard.writeText(setup).catch(()=>{})}catch(e){}});
+}
+document.querySelectorAll('pre .copy').forEach(b=>b.addEventListener('click',async()=>{
+  const t=b.parentElement.querySelector('code').textContent;
+  try{await navigator.clipboard.writeText(t);b.textContent='Copied'}catch(e){b.textContent='Select to copy'}
+  setTimeout(()=>{b.textContent='Copy'},1600);
+}));
+}
+</script>
+</body>
+</html>

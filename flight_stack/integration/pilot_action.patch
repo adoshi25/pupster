@@ -1,0 +1,30 @@
+diff --git a/lab/part7_flight.py b/lab/part7_flight.py
+index 28ce79f..16d9ec8 100644
+--- a/lab/part7_flight.py
++++ b/lab/part7_flight.py
+@@ -149,6 +149,8 @@ def _status_words(s: dict) -> str:
+     if s.get("cooldown_s_left"):
+         parts.append(f"cooling down, {s['cooldown_s_left']:.0f} s left")
+     text = ", ".join(parts) + "."
++    if s.get("pilot_action"):
++        text += f" Safety pilot, act now: {s['pilot_action']}."
+     if s.get("passive_reason"):
+         text += f" The safety pilot has control: {s['passive_reason']}."
+     if s.get("fault_reason"):
+diff --git a/robot/test_flight_tools.py b/robot/test_flight_tools.py
+index e8eab34..b4ddad0 100644
+--- a/robot/test_flight_tools.py
++++ b/robot/test_flight_tools.py
+@@ -106,6 +106,12 @@ async def flight_tools() -> None:
+         check("flight_status reads the supervisor's state in words", res.ok and "READY" in res.message
+               and "disarmed" in res.message and "24.6 V" in res.message, f"got {res}")
+         check("... and is read-only", all(c[0] == "status" for c in fake.calls), f"calls {fake.calls}")
++        fake.state.update(state="LANDING", pilot_action="on the ground 4 s but ArduPilot hasn't detected the landing "
++                          "(wind or a slope?) and refuses a disarm: pilot, KILL switch to stop the motors")
++        res = await tools.call(rig.ts, "flight_status", {})
++        check("flight_status reads out a pilot action first thing after the state (D-land-1)",
++              "Safety pilot, act now" in res.message and "KILL switch" in res.message, f"got {res}")
++        fake.state.update(state="READY", pilot_action=None)
+ 
+         res = await tools.call(rig.ts, "hop", {"height": "1.0", "hold_seconds": 3})
+         check("a height outside the enum is refused by the registry, listing 0.5", not res.ok and "0.5" in res.message,

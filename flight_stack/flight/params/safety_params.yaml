@@ -1,0 +1,240 @@
+# Safety-critical ArduCopter parameters (DESIGN.md §10). PROPOSALS for the student.
+#
+# Every entry: name (for ArduCopter 4.5/4.6), alt_name (the ArduPilot 4.7+ name where it was renamed;
+# alt_value is in the new name's units), proposed value, reason, doc link, and a reminder to check the
+# name in the parameter list for the INSTALLED firmware version before relying on it.
+#
+# The supervisor refuses to arm unless every one of these, as read from the flight controller,
+# equals the golden file (flight/params/golden.parm, exported by the student after setup).
+# Claude never writes parameters to the flight controller: the student loads them in the GCS.
+
+- name: SYSID_MYGCS
+  alt_name: MAV_GCS_SYSID
+  value: 255
+  reason: The GCS sysid ArduPilot accepts overrides from and watches for the GCS failsafe; must equal the supervisor's sysid.
+  doc: https://ardupilot.org/copter/docs/parameters.html
+  verify: Renamed MAV_GCS_SYSID in 4.7. Verify the name for the installed version.
+- name: RC_OVERRIDE_TIME
+  value: 1.0
+  reason: A dead supervisor hands throttle back to the pilot's stick after 1 s (default 3 s).
+  doc: https://ardupilot.org/copter/docs/common-joystick.html
+  verify: Verify the name for the installed version.
+- name: RC8_OPTION
+  value: 46
+  reason: Authority switch, RC Override Enable. ArduPilot ignores the Pi unless the pilot allows it.
+  doc: https://ardupilot.org/copter/docs/common-auxiliary-functions.html
+  verify: CHANNEL LAYOUT NOT SETTLED (the board has FLTMODE_CH 6; settle with the transmitter in hand and keep config.py's mode/kill/authority channels equal). Channel 8 is a proposal (match the transmitter). Verify the name for the installed version.
+- name: RC7_OPTION
+  value: 31
+  reason: Kill switch, Motor Emergency Stop (or 165 Arm/Emergency Stop, a team choice).
+  doc: https://ardupilot.org/copter/docs/common-auxiliary-functions.html
+  verify: CHANNEL LAYOUT NOT SETTLED (the board has FLTMODE_CH 6; settle with the transmitter in hand and keep config.py's mode/kill/authority channels equal). Channel 7 is a proposal. Verify the name for the installed version.
+- name: FLTMODE_CH
+  value: 6
+  reason: The pilot's flight mode switch; the supervisor never overrides it.
+  doc: https://ardupilot.org/copter/docs/flight-modes.html
+  verify: CHANNEL LAYOUT NOT SETTLED (the board has FLTMODE_CH 6; settle with the transmitter in hand and keep config.py's mode/kill/authority channels equal). Verify the name for the installed version.
+- name: RC6_OPTION
+  value: 0
+  reason: The mode switch's channel can't also carry an aux function, or ArduPilot refuses to arm ("Mode channel and RC6_OPTION conflict"). The board has 153 (Arm/Disarm switch) on ch5.
+  doc: https://ardupilot.org/copter/docs/common-auxiliary-functions.html
+  verify: CHANNEL LAYOUT NOT SETTLED (follows FLTMODE_CH; flight.params.channels moves it). Decide with the team whether the ch5 arm/disarm switch is wanted somewhere else. Verify the name for the installed version.
+- name: FLTMODE1
+  value: 0
+  reason: Mode switch low = Stabilize.
+  doc: https://ardupilot.org/copter/docs/flight-modes.html
+  verify: Verify the name for the installed version.
+- name: FLTMODE3
+  value: 2
+  reason: Mode switch middle = AltHold (the hop mode); slot 3 or 4 depending on the switch PWM, so both are set.
+  doc: https://ardupilot.org/copter/docs/flight-modes.html
+  verify: Which FLTMODEn the middle position lands on depends on the switch PWM. Verify on the bench. Verify the name for the installed version.
+- name: FLTMODE4
+  value: 2
+  reason: Also AltHold. A 3-position switch's middle (~1500 us) falls in slot 4 (1491-1620 us), not slot 3, so slots 3 and 4 both get AltHold.
+  doc: https://ardupilot.org/copter/docs/flight-modes.html
+  verify: Check which slot the middle position shows in the ground station. Verify the name for the installed version.
+- name: FLTMODE6
+  value: 9
+  reason: Mode switch high = Land.
+  doc: https://ardupilot.org/copter/docs/flight-modes.html
+  verify: Verify the name for the installed version.
+- name: FS_GCS_ENABLE
+  value: 5
+  reason: GCS failsafe always lands when the supervisor's heartbeats stop.
+  doc: https://ardupilot.org/copter/docs/gcs-failsafe.html
+  verify: Verify the name and the value list for the installed version. Verify the name for the installed version.
+- name: FS_GCS_TIMEOUT
+  value: 2
+  reason: Land 2 s after the last heartbeat (default 5 s; minimum 2 s).
+  doc: https://ardupilot.org/copter/docs/gcs-failsafe.html
+  verify: Verify the name for the installed version.
+- name: FS_THR_ENABLE
+  value: 3
+  reason: Radio failsafe always lands (no GPS, so no RTL).
+  doc: https://ardupilot.org/copter/docs/radio-failsafe.html
+  verify: Verify the name for the installed version.
+- name: RC_FS_TIMEOUT
+  value: 0.2
+  reason: Radio failsafe 0.2 s after the last RC input (default 1 s). The supervisor leaves 0.35 s gaps between overrides because ArduPilot counts each override as RC input; with the default 1 s a lost radio stays hidden while it overrides (D-radio-1).
+  doc: https://ardupilot.org/copter/docs/radio-failsafe.html
+  verify: Range 0.1 to 10 s in 4.7.3 (RC_Channels_VarInfo.h). Must stay below config.py override_min_gap_s minus 0.1 s. Verify the name for the installed version.
+- name: FS_EKF_ACTION
+  value: 1
+  reason: EKF failsafe lands.
+  doc: https://ardupilot.org/copter/docs/ekf-inav-failsafe.html
+  verify: Verify the name and values for the installed version. Verify the name for the installed version.
+- name: BATT_CAPACITY
+  value: 5200
+  reason: Pack capacity in mAh. 5200 mAh 100C 6S, confirmed by the student. Needed for the mAh failsafes.
+  doc: https://ardupilot.org/copter/docs/failsafe-battery.html
+  verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
+- name: BATT_FS_VOLTSRC
+  value: 1
+  reason: Judge the voltage failsafes on the sag-compensated (resting estimate, V + I x R) voltage, so load sag doesn't trip them. Needs a calibrated current sensor.
+  doc: https://ardupilot.org/copter/docs/failsafe-battery.html
+  verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
+- name: BATT_LOW_VOLT
+  value: 21.0
+  reason: 3.5 V/cell resting estimate on 6S. Backs up the supervisor (which lands on 70% used, sustained 3.5 V/cell loaded, or a 3.3 V/cell floor).
+  doc: https://ardupilot.org/copter/docs/failsafe-battery.html
+  verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
+- name: BATT_CRT_VOLT
+  value: 20.4
+  reason: 3.4 V/cell resting estimate on 6S, critical. Must be below BATT_LOW_VOLT or arming is refused.
+  doc: https://ardupilot.org/copter/docs/failsafe-battery.html
+  verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
+- name: BATT_LOW_TIMER
+  value: 5
+  reason: Voltage must stay low 5 s (default 10) before the voltage failsafe; capacity failsafes are immediate.
+  doc: https://ardupilot.org/copter/docs/failsafe-battery.html
+  verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
+- name: BATT_LOW_MAH
+  value: 1300
+  reason: Low failsafe when less than 1300 mAh (25%) remains, i.e. 75% used; the supervisor lands first at 70%.
+  doc: https://ardupilot.org/copter/docs/failsafe-battery.html
+  verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
+- name: BATT_CRT_MAH
+  value: 780
+  reason: Critical failsafe at 780 mAh (15%) remaining. Must be below BATT_LOW_MAH.
+  doc: https://ardupilot.org/copter/docs/failsafe-battery.html
+  verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
+- name: BATT_FS_LOW_ACT
+  value: 1
+  reason: Low battery = Land.
+  doc: https://ardupilot.org/copter/docs/failsafe-battery.html
+  verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
+- name: BATT_FS_CRT_ACT
+  value: 1
+  reason: Critical battery = Land.
+  doc: https://ardupilot.org/copter/docs/failsafe-battery.html
+  verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
+- name: BATT_ARM_VOLT
+  value: 24.0
+  reason: Refuse to arm under 4.0 V/cell (raw, at rest), matching the supervisor's arm threshold.
+  doc: https://ardupilot.org/copter/docs/failsafe-battery.html
+  verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
+- name: BATT_ARM_MAH
+  value: 1700
+  reason: Refuse to arm with under 1700 mAh remaining by the FC's count (the supervisor needs 1760, i.e. the 1560 left at the land mark plus a 200 mAh hop). The counter resets only on reboot, so reboot the FC (unplug its USB) on every pack swap.
+  doc: https://ardupilot.org/copter/docs/failsafe-battery.html
+  verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
+- name: FENCE_ENABLE
+  value: 1
+  reason: Fence on.
+  doc: https://ardupilot.org/copter/docs/common-ac2_simple_geofence.html
+  verify: Whether the altitude fence works without GPS is unsettled (ASSUMPTIONS A20). Test in SITL. Verify the name for the installed version.
+- name: FENCE_TYPE
+  value: 1
+  reason: Altitude ceiling only (bit 0), since there may be no GPS.
+  doc: https://ardupilot.org/copter/docs/common-ac2_simple_geofence.html
+  verify: Verify the name for the installed version.
+- name: FENCE_ALT_MAX
+  value: 2.0
+  reason: A low ceiling for tests, above the supervisor's 1.5 m test ceiling and at the tether's length.
+  doc: https://ardupilot.org/copter/docs/common-ac2_simple_geofence.html
+  verify: Verify the name for the installed version.
+- name: FS_OPTIONS
+  value: 0
+  reason: The 4.7.3 default is 16, "continue if in pilot controlled modes on GCS failsafe". AltHold counts as pilot controlled, so with 16 a dead supervisor never makes ArduPilot land (seen in SITL - "GCS Failsafe - Continuing Pilot Control"). 0 makes the GCS failsafe land.
+  doc: https://ardupilot.org/copter/docs/parameters.html#fs-options-failsafe-options-bitmask
+  verify: Verify the name for the installed version. Bit 4 (value 16) must be clear.
+- name: FENCE_MARGIN
+  value: 1.0
+  reason: Avoidance stops climbs at FENCE_ALT_MAX minus this. The default 2 with a 2 m fence leaves 0 m, so AltHold would never climb (found in SITL 4.7.3). 1 is the minimum, giving a 1.0 m hard stop.
+  doc: https://ardupilot.org/copter/docs/common-ac2_simple_geofence.html
+  verify: Verify the name for the installed version. With FENCE_ALT_MAX 2 the drone stops climbing at about 1 m in AltHold (checked in SITL).
+- name: FENCE_ACTION
+  value: 2
+  reason: Fence breach = always Land.
+  doc: https://ardupilot.org/copter/docs/common-ac2_simple_geofence.html
+  verify: Verify the value list for the installed version. Verify the name for the installed version.
+- name: THR_DZ
+  value: 100
+  reason: The AltHold deadzone the hop logic assumes (config thr_dz_pwm).
+  doc: https://ardupilot.org/copter/docs/parameters.html
+  verify: Verify the name for the installed version.
+- name: PILOT_SPEED_UP
+  alt_name: PILOT_SPD_UP
+  value: 250
+  alt_value: 2.5
+  reason: Max pilot climb rate in AltHold (cm/s); the climb step gives ~0.37 m/s with it.
+  doc: https://ardupilot.org/copter/docs/parameters.html
+  verify: Renamed PILOT_SPD_UP (m/s) in 4.7. Verify the name for the installed version.
+- name: LAND_SPEED
+  alt_name: LAND_SPD_MS
+  value: 35
+  alt_value: 0.35
+  reason: Slow final descent in LAND, 0.35 m/s (old LAND_SPEED 35 cm/s; 4.7's LAND_SPD_MS is in m/s).
+  doc: https://ardupilot.org/copter/docs/land-mode.html
+  verify: Renamed LAND_SPD_MS (m/s) in newer releases. Verify the name for the installed version.
+- name: LAND_REPOSITION
+  value: 1
+  reason: The pilot can steer in LAND (no GPS to hold position).
+  doc: https://ardupilot.org/copter/docs/land-mode.html
+  verify: Verify the name for the installed version.
+- name: ANGLE_MAX
+  alt_name: ATC_ANGLE_MAX
+  value: 2000
+  alt_value: 20
+  reason: Max lean the pilot can command, 20 degrees (live 30). Keeps corrections gentle with Pupper hanging below; the supervisor lands above 30.
+  doc: https://ardupilot.org/copter/docs/parameters.html
+  verify: In 4.7.3 it is ATC_ANGLE_MAX in degrees (AC_AttitudeControl.cpp, range 10-80); older ANGLE_MAX was centidegrees. Verify the name for the installed version.
+- name: ARMING_CHECK
+  alt_name: ARMING_SKIPCHK
+  value: 1
+  alt_value: 0
+  reason: All arming checks on (4.7 inverts this into a list of checks to SKIP, so 0 there).
+  doc: https://ardupilot.org/copter/docs/prearm_safety_check.html
+  verify: Renamed with inverted meaning in 4.7. Verify the name for the installed version.
+- name: COMPASS_ENABLE
+  value: 0
+  reason: No compass on the F405 and none needed for Stabilize, AltHold or Land.
+  doc: https://ardupilot.org/copter/docs/common-compass-setup-advanced.html
+  verify: Turn back on if a GPS with a compass turns up. Verify the name for the installed version.
+- name: FRAME_CLASS
+  value: 1
+  reason: Quad.
+  doc: https://ardupilot.org/copter/docs/frame-type-configuration.html
+  verify: Verify the name for the installed version.
+- name: FRAME_TYPE
+  value: 18
+  reason: BetaFlightX motor order, as already set on the board (lab 1 dump); usual for a quad converted from Betaflight with a 4-in-1 ESC. Confirm with the props-off motor order test before flying; change only if that test says so.
+  doc: https://ardupilot.org/copter/docs/frame-type-configuration.html
+  verify: Verify with the motor test (props off). Verify the name for the installed version.
+- name: MOT_PWM_TYPE
+  value: 5
+  reason: DShot300, as already set on the board (lab 1 dump). Fine for this ESC; no reason to change before the first hover.
+  doc: https://ardupilot.org/copter/docs/common-dshot-escs.html
+  verify: Check the ESC's supported DShot rate. Verify the name for the installed version.
+- name: AFS_ENABLE
+  value: 0
+  optional: true
+  reason: Advanced Failsafe stays off. The lab 1 dump has no AFS_ parameters at all, so AFS isn't compiled into this 4.7.3 RadiolinkF405 build and MAVLink flight termination isn't available (A19).
+  doc: https://ardupilot.org/copter/docs/advanced-failsafe-configuration.html
+  verify: Absent on this build (lab 1). Verify the name for the installed version.
+- name: LOG_BACKEND_TYPE
+  value: 2
+  reason: Log to the board's onboard flash (Block). It was 0 (no logs) on the board. Every hover and hop needs a .bin log for tuning and for checking what happened.
+  doc: https://ardupilot.org/copter/docs/common-downloading-and-analyzing-data-logs-in-mission-planner.html
+  verify: Bitmask 0 File, 1 MAVLink, 2 Block (AP_Logger.cpp, 4.7.3). Verify the name for the installed version.

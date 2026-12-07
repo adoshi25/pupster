@@ -1,0 +1,210 @@
+From 32441f57f287ade7193ab2539defb1771c64e54f Mon Sep 17 00:00:00 2001
+From: aruntamura <aruntamura@github.com>
+Date: Mon, 30 Nov 2026 17:16:05 -0800
+Subject: [PATCH] "Pupper, hover" is one request: hop gets into the flight pose
+ itself (TA review)
+
+hop: refuses up front while Pupper is busy; asks the flight service before moving
+the legs; queues flight_pose and waits for it; names the controller if the pose
+isn't reached. The tool's words cover hover, fly, take off. Desk tests stream the
+fake IMU the way the real one does. test_flight_tools 55/55.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ lab/part7_flight.py        | 44 ++++++++++++++++++++---
+ robot/test_flight_tools.py | 72 +++++++++++++++++++++++++++++++++++---
+ 2 files changed, 107 insertions(+), 9 deletions(-)
+
+diff --git a/lab/part7_flight.py b/lab/part7_flight.py
+index f3355ba..847c1d5 100644
+--- a/lab/part7_flight.py
++++ b/lab/part7_flight.py
+@@ -80,6 +80,18 @@ async def flight_pose(robot: Robot) -> Result:
+     return await robot.queue("flight pose", job, FLIGHT_POSE_READY_S, then=FLIGHT_POSE)
+ 
+ 
++async def _wait_for_flight_pose(robot: Robot) -> bool:
++    """Until the flight pose job has run (queue empty) and its controller holds the legs, or a few seconds."""
++    deadline = robot.now() + FLIGHT_POSE_READY_S + 3.0
++    while robot.now() < deadline:
++        st = robot.status()
++        if not st["queued"] and not st["running"] and robot.state_now == FLIGHT_POSE \
++                and await robot.is_active(FLIGHT_POSE_CONTROLLER):
++            return True
++        await robot.sleep(0.1)
++    return False
++
++
+ async def read_pupper_battery_v() -> tuple:
+     """(volts, "") or (None, why). Runs the monorepo script once, like server.py."""
+     if not PUPPER_BATTERY_SCRIPT.exists():
+@@ -211,19 +223,42 @@ async def hop(robot: Robot, height: str, hold_seconds: float) -> Result:
+     client = flight_client()
+     if client is None:
+         return Result(False, "the flight code is not installed on this robot (flight_stack not found); nothing can fly")
++    # (1b) "Pupper, hover" is one request: get into the flight pose first, unless already there. Ask the service
++    #      first, so the legs don't move for a hop that can't happen anyway.
++    note = ""
++    st = robot.status()
++    if st["queued"] or st["running"]:  # never queue the pose (or a hop) behind a walk or a trick
++        return Result(False, f"refused: Pupper not ready: Pupper is busy ({st['queued']} queued, running: "
++                             f"{st['running']}); its queue must be empty")
++    if not (robot.state_after_queue == FLIGHT_POSE and await robot.is_active(FLIGHT_POSE_CONTROLLER)):
++        try:
++            client.status()
++        except (RuntimeError, OSError, ValueError) as e:
++            return Result(False, _unavailable(e))
++        res = await flight_pose(robot)
++        if not res.ok:
++            return Result(False, f"refused: {res.message}")
++        if not await _wait_for_flight_pose(robot):
++            why = f"Pupper didn't get into its flight pose ({FLIGHT_POSE_CONTROLLER} is not active); check robot_status"
++            try:
++                client.report_pupper(False, why)
++            except (RuntimeError, OSError, ValueError):
++                pass
++            return Result(False, f"refused: {why}")
++        note = "Pupper got into its flight pose. "
+     # (2) Pupper's side of the preflight, reported to the supervisor (it refuses without a fresh "ready")
+     ok, why = await pupper_ready(robot, check_battery=True)  # the battery once, here; not in flight (a read error mustn't land it)
+     try:
+         client.report_pupper(ok, why)
+         if not ok:
+-            return Result(False, f"refused: Pupper not ready: {why}")
++            return Result(False, f"{note}refused: Pupper not ready: {why}")
+         # (3) the supervisor decides; Gemini hears its reply word for word
+         reply = client.hop(float(height), float(hold_seconds))
+     except (RuntimeError, OSError, ValueError) as e:
+         return Result(False, _unavailable(e))
+     if reply.get("ok"):
+         _start_reporting(robot, client)
+-    return Result(bool(reply.get("ok")), str(reply.get("message")))
++    return Result(bool(reply.get("ok")), note + str(reply.get("message")))
+ 
+ 
+ def _start_reporting(robot: Robot, client) -> None:
+@@ -288,8 +323,9 @@ async def flight_pose_tool(robot: Robot) -> Result:
+ 
+ @tool(
+     "hop",
+-    "Pupper is attached under a drone. Ask for one short pilot-supervised hop: arm, climb to the height,"
+-    " hold, land, disarm. Pupper must be in its flight pose first (call flight_pose). Before calling, tell the user what is about to happen, e.g. \"Asking the safety"
++    "Pupper is attached under a drone. Use this when the user asks Pupper to hover, fly, take off or hop:"
++    " one short pilot-supervised hop, a low hover. Arm, climb gently to the height,"
++    " hold, land, disarm. It gets Pupper into its flight pose first if needed (about 2 s). Before calling, tell the user what is about to happen, e.g. \"Asking the safety"
+     " pilot for a half-metre hop for 3 seconds\"." + FLIGHT_RULES + " It replies at once: either accepted"
+     " (waiting up to 20 s for the safety pilot) or refused with the reason. Never retry a refusal unless the"
+     " user asks; tell them the reason. Call flight_status for the outcome.",
+diff --git a/robot/test_flight_tools.py b/robot/test_flight_tools.py
+index 273b618..a25a10b 100644
+--- a/robot/test_flight_tools.py
++++ b/robot/test_flight_tools.py
+@@ -67,8 +67,30 @@ class FakeFlight:
+         return {"ok": True, "message": "noted"}
+ 
+ 
+-def ready_rig():
++def Rig():
++    """T.Rig, with the fake IMU streaming the way the real one does: every fake-time sleep keeps feeding
++    samples at the last tilt set (hop now waits ~2 s for the flight pose; one burst of samples goes stale)."""
+     rig = T.Rig()
++    feed, sleep = rig.imu, rig.clock.sleep
++    last = {"tilt": None, "spin": 0.0}
++
++    def imu(tilt_deg, spin=0.0, seconds=1.5):
++        last["tilt"], last["spin"] = tilt_deg, spin
++        feed(tilt_deg, spin, seconds)
++
++    async def streaming_sleep(seconds, result=None):
++        seconds = max(0.0, float(seconds))
++        if last["tilt"] is not None and seconds > 0:
++            feed(last["tilt"], last["spin"], seconds=min(seconds, 2.0))  # advances the clock as it feeds
++            seconds -= min(seconds, 2.0)
++        return await sleep(seconds, result)
++
++    rig.imu, rig.clock.sleep = imu, streaming_sleep
++    return rig
++
++
++def ready_rig():
++    rig = Rig()
+     rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "active"
+     rig.robot.controllers[T.LOCOMOTION_CONTROLLER] = "inactive"
+     rig.imu(tilt_deg=2)
+@@ -198,14 +220,22 @@ async def flight_tools() -> None:
+     finally:
+         rig.close()
+ 
+-    # Pupper not ready: no flight pose
+-    rig = T.Rig()
++    # Pupper not ready: the flight pose can't be reached (here: the controller won't load)
++    rig = Rig()
+     try:
+         fake = FakeFlight()
+         flight.set_flight_client(fake)
+         rig.imu(tilt_deg=2)
++        real_switch = rig.ts.switch_to
++
++        async def no_flight_pose(controller, start_clip=""):
++            if controller == flight.FLIGHT_POSE_CONTROLLER:
++                return T.robot_api.Result(False, f"could not load controllers ['{controller}']")
++            return await real_switch(controller, start_clip)
++
++        rig.ts.switch_to = no_flight_pose
+         res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
+-        check("hop without the flight pose is refused, naming the controller",
++        check("hop when the flight pose can't be reached is refused, naming the controller",
+               not res.ok and flight.FLIGHT_POSE_CONTROLLER in res.message, f"got {res}")
+         check("... the supervisor is told Pupper isn't ready, and no hop is asked",
+               ("pupper", False) == fake.calls[-1][:2] and not [c for c in fake.calls if c[0] == "hop"],
+@@ -214,7 +244,7 @@ async def flight_tools() -> None:
+         rig.close()
+ 
+     # flight_pose gets Pupper into the pose, and then hop's own check passes
+-    rig = T.Rig()
++    rig = Rig()
+     try:
+         fake = FakeFlight()
+         flight.set_flight_client(fake)
+@@ -246,6 +276,38 @@ async def flight_tools() -> None:
+     finally:
+         rig.close()
+ 
++    # "Pupper, hover" from standing: one hop call gets into the flight pose itself, then asks the supervisor
++    rig = Rig()
++    try:
++        fake = FakeFlight()
++        flight.set_flight_client(fake)
++        rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "inactive"
++        rig.imu(tilt_deg=2)
++        res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
++        check("hop from standing gets into the flight pose, then is accepted",
++              res.ok and "flight pose" in res.message and [c for c in fake.calls if c[0] == "hop"],
++              f"got {res}; calls {fake.calls}")
++        check("... the flight pose controller holds the legs", flight.FLIGHT_POSE_CONTROLLER in rig.robot.active(),
++              f"active {rig.robot.active()}")
++        decls = {d["name"]: d for d in tools.declarations(rig.ts)}
++        words = decls["hop"]["description"].lower()
++        check("hop's description covers 'hover' and 'fly'", "hover" in words and "fly" in words, words[:120])
++    finally:
++        rig.close()
++
++    # flight service down: hop refuses without moving the legs
++    rig = Rig()
++    try:
++        flight.set_flight_client(FakeFlight(up=False))
++        rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "inactive"
++        rig.imu(tilt_deg=2)
++        res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
++        check("with no flight service, hop refuses and the legs don't move into the pose",
++              not res.ok and "not available" in res.message and flight.FLIGHT_POSE_CONTROLLER not in rig.robot.active(),
++              f"got {res}; active {rig.robot.active()}")
++    finally:
++        rig.close()
++
+     # Pupper busy: something queued
+     rig = ready_rig()
+     try:
+-- 
+2.50.1 (Apple Git-155)
+

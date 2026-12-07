@@ -1,0 +1,452 @@
+diff --git a/lab/part7_flight.py b/lab/part7_flight.py
+new file mode 100644
+index 0000000..9a2a827
+--- /dev/null
++++ b/lab/part7_flight.py
+@@ -0,0 +1,224 @@
++"""Part 7 (final project): Flying Pupper. Gemini asks for a few bounded flight actions.
++
++Same two halves as every lab/ file (basics.py):
++
++  WHAT THE ROBOT DOES: flight_status, hop, land. They check what they can now,
++  then ask the flight supervisor (flight/service.py, its own process) through
++  FlightClient. The supervisor decides whether and when; ArduPilot flies; a
++  human safety pilot confirms every hop with the authority switch and can take
++  over at any time. Gemini is never in the control loop.
++
++  WHAT GEMINI READS: the @tool descriptions below.
++
++Why hop doesn't use robot.queue: the supervisor is the queue for flight. It owns
++the timing (wait for the pilot, arm, climb, hold, land) and keeps going if this
++server restarts (DESIGN.md §9). Its preflight also refuses unless Pupper's own
++queue is empty, so a hop never runs behind a walk. Like a queued job, hop
++replies as soon as the request is *accepted*; the outcome comes from flight_status.
++
++Status: proposals for the student and the TAs. Nothing here has flown.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import logging
++import os
++import sys
++from pathlib import Path
++
++from robot_api import MOTORS_IDLE, Result, Robot  # noqa: F401
++from tool_registry import Param, tool
++
++# The heights the supervisor allows (its config: allowed_heights_m). Start with only 0.5 m.
++FLIGHT_HEIGHTS = ["0.5"]
++MAX_HOLD_S = 5.0  # the supervisor's max_hold_s
++# A fixed leg pose held by a simple position controller while armed (DESIGN.md §8). It
++# doesn't exist yet: its name is a placeholder until the TAs pick or write one.
++FLIGHT_POSE_CONTROLLER = "flight_pose_controller"
++
++_client = None  # set_flight_client() replaces it (the desk tests use a fake)
++log = logging.getLogger("behaviors")
++REPORT_EVERY_S = 0.5  # the supervisor needs a Pupper report younger than 2 s to arm
++FLIGHT_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "HOLD", "LANDING"}  # a hop is under way
++_reporter = None  # the task that keeps reporting Pupper's readiness during a hop
++
++
++def set_flight_client(client) -> None:
++    """Use this client (anything with status/hop/land/report_pupper) instead of the real one."""
++    global _client
++    _client = client
++
++
++def flight_client():
++    """The FlightClient for the local flight service, or None if the flight code isn't installed."""
++    global _client
++    if _client is None:
++        try:
++            from flight.service import FlightClient
++        except ImportError:
++            lab = Path(__file__).resolve().parent
++            for cand in (os.environ.get("FLIGHT_STACK_DIR"), lab.parent, lab.parent.parent / "flight_stack"):
++                if cand and (Path(cand) / "flight" / "service.py").exists():
++                    sys.path.append(str(cand))
++                    break
++            try:
++                from flight.service import FlightClient
++            except ImportError:
++                return None
++        _client = FlightClient()
++    return _client
++
++
++def _unavailable(e: Exception) -> str:
++    return f"the flight service is not available ({e}); nothing can fly"
++
++
++# ============================================================ what the robot does
++async def pupper_ready(robot: Robot) -> tuple[bool, str]:
++    """Is Pupper ready to be lifted? Flight pose held, nothing queued, not following, upright and still.
++
++    Not checked yet (no API for them in this repo): ears off, Pupper's battery.
++    """
++    st = robot.status()
++    if st["queued"] or st["running"]:
++        return False, f"Pupper is busy ({st['queued']} queued, running: {st['running']}); its queue must be empty"
++    if robot.following:
++        return False, "follow mode is on; turn it off first"
++    if robot.fallen:
++        return False, "Pupper has fallen over"
++    if not await robot.is_active(FLIGHT_POSE_CONTROLLER):
++        return False, f"Pupper is not in its flight pose ({FLIGHT_POSE_CONTROLLER} is not active)"
++    ok, why = robot.upright()
++    if not ok:
++        return False, why
++    return True, "flight pose, queue empty, upright and still"
++
++
++def _status_words(s: dict) -> str:
++    parts = [f"flight state {s.get('state')}", "armed" if s.get("armed") else "disarmed", f"mode {s.get('mode')}"]
++    if s.get("altitude_m") is not None:
++        parts.append(f"altitude {s['altitude_m']:.2f} m")
++    if s.get("battery_v") is not None:
++        parts.append(f"drone battery {s['battery_v']:.1f} V ({s.get('battery_v_per_cell')} V/cell)")
++    if s.get("cooldown_s_left"):
++        parts.append(f"cooling down, {s['cooldown_s_left']:.0f} s left")
++    text = ", ".join(parts) + "."
++    if s.get("passive_reason"):
++        text += f" The safety pilot has control: {s['passive_reason']}."
++    if s.get("fault_reason"):
++        text += f" FAULT: {s['fault_reason']} (a person must reset it on the ground)."
++    if s.get("failing_checks"):
++        text += " Can't hop yet: " + "; ".join(s["failing_checks"]) + "."
++    text += f" Last outcome: {s.get('last_outcome')}."
++    return text
++
++
++async def flight_status(robot: Robot) -> Result:
++    """Read-only: what the drone and the supervisor are doing, and what would stop a hop."""
++    client = flight_client()
++    if client is None:
++        return Result(False, "the flight code is not installed on this robot (flight_stack not found); nothing can fly")
++    try:
++        return Result(True, _status_words(client.status()))
++    except (RuntimeError, OSError, ValueError) as e:
++        return Result(False, _unavailable(e))
++
++
++async def hop(robot: Robot, height: str, hold_seconds: float) -> Result:
++    """Ask for one pilot-supervised hop. Replies at once: accepted (waiting for the pilot) or refused."""
++    # (1) NOW: the request itself
++    if height not in FLIGHT_HEIGHTS:
++        return Result(False, f"height {height!r} m not allowed; allowed heights: {FLIGHT_HEIGHTS} m")
++    if not (0 <= hold_seconds <= MAX_HOLD_S):
++        return Result(False, f"hold_seconds {hold_seconds:g} out of range: 0 to {MAX_HOLD_S:g} s")
++    client = flight_client()
++    if client is None:
++        return Result(False, "the flight code is not installed on this robot (flight_stack not found); nothing can fly")
++    # (2) Pupper's side of the preflight, reported to the supervisor (it refuses without a fresh "ready")
++    ok, why = await pupper_ready(robot)
++    try:
++        client.report_pupper(ok, why)
++        if not ok:
++            return Result(False, f"refused: Pupper not ready: {why}")
++        # (3) the supervisor decides; Gemini hears its reply word for word
++        reply = client.hop(float(height), float(hold_seconds))
++    except (RuntimeError, OSError, ValueError) as e:
++        return Result(False, _unavailable(e))
++    if reply.get("ok"):
++        _start_reporting(robot, client)
++    return Result(bool(reply.get("ok")), str(reply.get("message")))
++
++
++def _start_reporting(robot: Robot, client) -> None:
++    """Keep telling the supervisor how Pupper is while the hop is under way. It needs a fresh
++    "ready" when the pilot switches authority on, and lands if Pupper reports a fault in flight."""
++    global _reporter
++    if _reporter is not None and not _reporter.done():
++        _reporter.cancel()  # one reporter at a time, for the newest hop
++
++    async def report() -> None:
++        while True:
++            await robot.sleep(REPORT_EVERY_S)
++            try:
++                if client.status().get("state") not in FLIGHT_STATES:
++                    return  # landed, cancelled, pilot took over, or fault: the hop is over
++                client.report_pupper(*(await pupper_ready(robot)))
++            except (RuntimeError, OSError, ValueError) as e:
++                log.warning("flight: can't report Pupper's state: %s", e)
++                return
++
++    _reporter = asyncio.get_event_loop().create_task(report())
++
++
++async def land(robot: Robot) -> Result:
++    """Land now. Always asked, never checked first: it preempts everything and is safe to repeat."""
++    client = flight_client()
++    if client is None:
++        return Result(False, "the flight code is not installed; if the drone is flying, the safety pilot must land it")
++    try:
++        reply = client.land()
++    except (RuntimeError, OSError, ValueError) as e:
++        return Result(False, _unavailable(e) + "; if the drone is flying, the safety pilot must land it")
++    return Result(bool(reply.get("ok")), str(reply.get("message")))
++
++
++# ============================================================ what Gemini reads
++FLIGHT_RULES = (
++    " Only fly when the user explicitly asks to fly or hop; never on your own idea. A human safety pilot"
++    " must confirm with a switch on their transmitter and steers the drone, so say that."
++)
++
++
++@tool(
++    "flight_status",
++    "Check the flying drone that carries Pupper: whether it is armed or flying, its flight mode, altitude,"
++    " battery, what the last hop did, and which checks would stop a hop right now. Read-only. Use it to"
++    " find out how a hop went instead of assuming.",
++)
++async def flight_status_tool(robot: Robot) -> Result:
++    return await flight_status(robot)
++
++
++@tool(
++    "hop",
++    "Pupper is attached under a drone. Ask for one short pilot-supervised hop: arm, climb to the height,"
++    " hold, land, disarm. Before calling, tell the user what is about to happen, e.g. \"Asking the safety"
++    " pilot for a half-metre hop for 3 seconds\"." + FLIGHT_RULES + " It replies at once: either accepted"
++    " (waiting up to 20 s for the safety pilot) or refused with the reason. Never retry a refusal unless the"
++    " user asks; tell them the reason. Call flight_status for the outcome.",
++    height=Param("string", "Height in metres. Only 0.5 is allowed for now.", enum=FLIGHT_HEIGHTS),
++    hold_seconds=Param("number", "How long to hover at the height, 0 to 5 seconds. Say 3 if the user doesn't."),
++)
++async def hop_tool(robot: Robot, height: str, hold_seconds: float) -> Result:
++    return await hop(robot, height, hold_seconds)
++
++
++@tool(
++    "land",
++    "Land the drone now (use when the user says land, stop flying, come down, or anything urgent while"
++    " flying). Always safe to call, even twice; it cancels a hop that hasn't started yet. If the safety"
++    " pilot has taken over, landing is up to them and this says so.",
++)
++async def land_tool(robot: Robot) -> Result:
++    return await land(robot)
+diff --git a/robot/test_flight_tools.py b/robot/test_flight_tools.py
+new file mode 100644
+index 0000000..6c96dde
+--- /dev/null
++++ b/robot/test_flight_tools.py
+@@ -0,0 +1,203 @@
++#!/usr/bin/env python3
++"""Desk tests for the flight tools (lab/part7_flight.py): fake robot, fake flight service.
++
++    python3 robot/test_flight_tools.py
++
++Uses the same fake robot as robot/test_tools.py (imported, not changed) and a
++fake FlightClient, so nothing flies, nothing moves, and no service is needed.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import test_tools as T  # noqa: E402  (installs the fake ROS and loads lab/, part7_flight included)
++import part7_flight as flight  # noqa: E402
++
++tools = T.tools
++
++
++class FakeFlight:
++    """Stands in for flight.service.FlightClient."""
++
++    def __init__(self, hop_reply=None, up=True):
++        self.calls = []
++        self.up = up
++        self.hop_reply = hop_reply or {"ok": True, "message": "accepted: waiting for the safety pilot to switch "
++                                                               "authority ON (20 s). Then it arms, climbs ..."}
++        self.state = {"state": "READY", "armed": False, "mode": "ALT_HOLD", "altitude_m": 0.01, "battery_v": 24.6,
++                      "battery_v_per_cell": 4.1, "failing_checks": [], "last_outcome": "no hop yet",
++                      "passive_reason": None, "fault_reason": None, "cooldown_s_left": 0.0}
++
++    def _need_up(self):
++        if not self.up:
++            raise RuntimeError("the flight service is not running (no run/service.json)")
++
++    def status(self):
++        self._need_up()
++        self.calls.append(("status",))
++        return dict(self.state)
++
++    def hop(self, h, hold):
++        self._need_up()
++        self.calls.append(("hop", h, hold))
++        return self.hop_reply
++
++    def land(self):
++        self._need_up()
++        self.calls.append(("land",))
++        return {"ok": True, "message": "landing now (LAND mode, throttle at minimum)"}
++
++    def report_pupper(self, ok, reason=""):
++        self._need_up()
++        self.calls.append(("pupper", ok, reason))
++        return {"ok": True, "message": "noted"}
++
++
++def ready_rig():
++    rig = T.Rig()
++    rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "active"
++    rig.robot.controllers[T.LOCOMOTION_CONTROLLER] = "inactive"
++    rig.imu(tilt_deg=2)
++    return rig
++
++
++async def flight_tools() -> None:
++    print("Part 7: flight tools (fake robot, fake flight service)")
++    check = T.check
++
++    rig = ready_rig()
++    try:
++        decls = {d["name"]: d for d in tools.declarations(rig.ts)}
++        check("flight_status, hop and land are offered to Gemini", {"flight_status", "hop", "land"} <= set(decls),
++              f"declared: {sorted(decls)}")
++        hop_d = decls["hop"]
++        check("hop's height is an enum with only 0.5 for now",
++              hop_d["parameters"]["properties"]["height"].get("enum") == ["0.5"], f"got {hop_d['parameters']}")
++        words = hop_d["description"].lower()
++        check("hop's description says: explicit request only, safety pilot, check flight_status, no retries",
++              all(w in words for w in ("explicitly", "safety pilot", "flight_status", "never retry")), words)
++
++        # no service at all: every tool refuses clearly
++        flight.set_flight_client(FakeFlight(up=False))
++        for name, args in (("flight_status", {}), ("hop", {"height": "0.5", "hold_seconds": 3}), ("land", {})):
++            res = await tools.call(rig.ts, name, args)
++            check(f"{name} with no flight service refuses and says why", not res.ok and "not available" in res.message
++                  and "not running" in res.message, f"got {res}")
++        res = await tools.call(rig.ts, "land", {})
++        check("... and land says the safety pilot must land it", "safety pilot must land" in res.message, f"got {res}")
++
++        fake = FakeFlight()
++        flight.set_flight_client(fake)
++        res = await tools.call(rig.ts, "flight_status", {})
++        check("flight_status reads the supervisor's state in words", res.ok and "READY" in res.message
++              and "disarmed" in res.message and "24.6 V" in res.message, f"got {res}")
++        check("... and is read-only", all(c[0] == "status" for c in fake.calls), f"calls {fake.calls}")
++
++        res = await tools.call(rig.ts, "hop", {"height": "1.0", "hold_seconds": 3})
++        check("a height outside the enum is refused by the registry, listing 0.5", not res.ok and "0.5" in res.message,
++              f"got {res}")
++        res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 9})
++        check("a hold over 5 s is refused with the limit", not res.ok and "0 to 5 s" in res.message, f"got {res}")
++        check("... and nothing reached the flight service", not [c for c in fake.calls if c[0] == "hop"],
++              f"calls {fake.calls}")
++
++        res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
++        check("hop with Pupper ready: reports ready, asks the supervisor, Gemini hears its reply",
++              res.ok and "waiting for the safety pilot" in res.message
++              and fake.calls[-2][0] == "pupper" and fake.calls[-2][1] is True and fake.calls[-1] == ("hop", 0.5, 3.0),
++              f"got {res}, calls {fake.calls[-3:]}")
++
++        fake.hop_reply = {"ok": False, "message": "refused: preflight checks failed: flight mode is STABILIZE; "
++                                                  "the safety pilot must select ALT_HOLD"}
++        res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
++        check("a supervisor refusal reaches Gemini word for word", not res.ok and "ALT_HOLD" in res.message,
++              f"got {res}")
++
++        res = await tools.call(rig.ts, "land", {})
++        check("land always asks the supervisor", res.ok and fake.calls[-1] == ("land",), f"got {res}")
++
++        # after an accepted hop, Pupper's readiness keeps being reported until the hop is over
++        fake = FakeFlight()
++        flight.set_flight_client(fake)
++        fake.state["state"] = "WAIT_AUTHORITY"
++        res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
++        n0 = sum(1 for c in fake.calls if c[0] == "pupper")
++        for _ in range(8):  # 4 s of (fake) time
++            rig.imu(tilt_deg=2, seconds=0.5)
++            await rig.clock.sleep(0)
++            for _ in range(50):
++                await T._real_sleep(0)
++        n1 = sum(1 for c in fake.calls if c[0] == "pupper")
++        check("while a hop waits for the pilot, Pupper's readiness is reported again and again (the supervisor "
++              "needs one under 2 s old)", n1 - n0 >= 4, f"{n1 - n0} reports in 4 s")
++        fake.state["state"] = "LANDED"
++        for _ in range(4):
++            rig.imu(tilt_deg=2, seconds=0.5)
++            for _ in range(50):
++                await T._real_sleep(0)
++        n2 = sum(1 for c in fake.calls if c[0] == "pupper")
++        for _ in range(4):
++            rig.imu(tilt_deg=2, seconds=0.5)
++            for _ in range(50):
++                await T._real_sleep(0)
++        check("... and stops once the hop is over", sum(1 for c in fake.calls if c[0] == "pupper") == n2,
++              f"calls {fake.calls[-4:]}")
++    finally:
++        rig.close()
++
++    # Pupper not ready: no flight pose
++    rig = T.Rig()
++    try:
++        fake = FakeFlight()
++        flight.set_flight_client(fake)
++        rig.imu(tilt_deg=2)
++        res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
++        check("hop without the flight pose is refused, naming the controller",
++              not res.ok and flight.FLIGHT_POSE_CONTROLLER in res.message, f"got {res}")
++        check("... the supervisor is told Pupper isn't ready, and no hop is asked",
++              ("pupper", False) == fake.calls[-1][:2] and not [c for c in fake.calls if c[0] == "hop"],
++              f"calls {fake.calls}")
++    finally:
++        rig.close()
++
++    # Pupper busy: something queued
++    rig = ready_rig()
++    try:
++        fake = FakeFlight()
++        flight.set_flight_client(fake)
++        await rig.ts.wait(5.0)
++        res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
++        check("hop while Pupper's queue is busy is refused", not res.ok and "queue must be empty" in res.message,
++              f"got {res}")
++    finally:
++        rig.close()
++
++    # Fallen / tilted
++    rig = ready_rig()
++    try:
++        fake = FakeFlight()
++        flight.set_flight_client(fake)
++        rig.imu(tilt_deg=40)
++        res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
++        check("hop while Pupper is tilted is refused with the tilt", not res.ok and "tilted" in res.message,
++              f"got {res}")
++    finally:
++        rig.close()
++    flight.set_flight_client(None)
++
++
++def main() -> None:
++    asyncio.run(flight_tools())
++    print()
++    if T.FAIL:
++        print(f"{T.FAIL} check(s) failed, {T.PASS} passed.")
++        raise SystemExit(1)
++    print(f"All {T.PASS} flight checks passed. (Desk tests only: nothing has flown.)")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/robot/tool_registry.py b/robot/tool_registry.py
+index 4c596a3..4f58d13 100644
+--- a/robot/tool_registry.py
++++ b/robot/tool_registry.py
+@@ -58,7 +58,7 @@ TOOLS: dict[str, Tool] = {}
+ 
+ # The lab's files, in the order of the lab. Gemini gets the tools in this order.
+ LAB_DIR = Path(__file__).resolve().parent.parent / "lab"
+-LAB_MODULES = ["basics", "part2_walk", "part3_follow", "part4_tricks", "part5_interactive_action"]
++LAB_MODULES = ["basics", "part2_walk", "part3_follow", "part4_tricks", "part5_interactive_action", "part7_flight"]
+ 
+ 
+ def tool(tool_name: str, description: str, /, **params: Param):

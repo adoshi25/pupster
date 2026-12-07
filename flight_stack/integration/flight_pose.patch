@@ -1,0 +1,227 @@
+From 0651e88cf6f9e654e2b0eae0e6acd8008c7b1b6f Mon Sep 17 00:00:00 2001
+From: aruntamura <aruntamura@github.com>
+Date: Mon, 30 Nov 2026 16:44:53 -0800
+Subject: [PATCH] Flying Pupper: flight_pose tool and FLIGHT_POSE state; the
+ launch loads flight_pose_controller when built (TA review)
+
+hop needs the flight pose controller active, but nothing switched to it.
+flight_pose queues that switch and waits out the controller's 2 s transition.
+robot_api: state_of(flight_pose_controller) is FLIGHT_POSE, not LOCOMOTION.
+start.sh sources ~/flight_stack/ros_ws if built; the launch adds the
+controller from its package config, or nothing if the package is absent.
+Checks: test_flight_tools 51/51, lab/test.py 166/166, robot 36/36.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ lab/part7_flight.py                  | 43 ++++++++++++++++++++++++++--
+ robot/launch/gemini_pupper.launch.py | 16 +++++++++++
+ robot/robot_api.py                   |  3 ++
+ robot/start.sh                       |  4 +++
+ robot/test_flight_tools.py           | 36 ++++++++++++++++++++++-
+ 5 files changed, 99 insertions(+), 3 deletions(-)
+
+diff --git a/lab/part7_flight.py b/lab/part7_flight.py
+index 16d9ec8..f3355ba 100644
+--- a/lab/part7_flight.py
++++ b/lab/part7_flight.py
+@@ -28,7 +28,7 @@ import re
+ import sys
+ from pathlib import Path
+ 
+-from robot_api import MOTORS_IDLE, Result, Robot  # noqa: F401
++from robot_api import FELL_MESSAGE, FLIGHT_POSE, MOTORS_IDLE, Result, Robot, flight_armed  # noqa: F401
+ from tool_registry import Param, tool
+ 
+ # The heights the supervisor allows (its config: allowed_heights_m). Start with only 0.5 m.
+@@ -37,6 +37,8 @@ MAX_HOLD_S = 5.0  # the supervisor's max_hold_s
+ # A fixed leg pose held by a simple position controller while armed (DESIGN.md §8). It
+ # doesn't exist yet: its name is a placeholder until the TAs pick or write one.
+ FLIGHT_POSE_CONTROLLER = "flight_pose_controller"
++# flight_stack/ros/flight_pose_controller/config: transition_s 2.0, plus a little settling.
++FLIGHT_POSE_READY_S = 2.3
+ 
+ _client = None  # set_flight_client() replaces it (the desk tests use a fake)
+ log = logging.getLogger("behaviors")
+@@ -51,6 +53,33 @@ PUPPER_BATTERY_MIN_V = 17.5  # PROPOSAL (TA's call): 3.5 V/cell on the script's
+ PUPPER_BATTERY_TIMEOUT_S = 3.0  # the script imports Blinka, which is slow-ish
+ 
+ 
++async def flight_pose(robot: Robot) -> Result:
++    """Get ready for a hop: the flight pose controller takes the legs and holds them still.
++
++    Now: refuse while fallen or following (a person must turn follow off, the same rule as hop's
++    preflight), and say so if already in the pose. Later (the job): check for a fall again, switch to
++    the controller, and wait while it moves the legs into the pose. Pupper then stays in FLIGHT_POSE
++    until another motion takes the legs, which robot_api refuses while the drone is armed.
++    """
++    if robot.fallen:
++        return Result(False, FELL_MESSAGE)
++    if robot.following:
++        return Result(False, "follow mode is on; turn it off first (follow with enabled false), then get into the flight pose")
++    if robot.state_after_queue == FLIGHT_POSE:
++        return Result(True, "already in the flight pose (or about to be); ready for a hop")
++
++    async def job() -> Result:
++        if robot.fallen:
++            return Result(False, FELL_MESSAGE)
++        res = await robot.switch_to(FLIGHT_POSE_CONTROLLER)
++        if not res.ok:
++            return Result(False, f"could not get into the flight pose: {res.message}")
++        await robot.sleep(FLIGHT_POSE_READY_S)
++        return Result(True, "Pupper holds its flight pose; ready for a hop")
++
++    return await robot.queue("flight pose", job, FLIGHT_POSE_READY_S, then=FLIGHT_POSE)
++
++
+ async def read_pupper_battery_v() -> tuple:
+     """(volts, "") or (None, why). Runs the monorepo script once, like server.py."""
+     if not PUPPER_BATTERY_SCRIPT.exists():
+@@ -247,10 +276,20 @@ async def flight_status_tool(robot: Robot) -> Result:
+     return await flight_status(robot)
+ 
+ 
++@tool(
++    "flight_pose",
++    "Get Pupper ready to fly: it stands still in its flight pose, legs held, which hop needs. Call it"
++    " before hop, after telling the user. It takes about 2 seconds. Any later motion (move, a trick,"
++    " stand_up) leaves the pose, but not while the drone is armed.",
++)
++async def flight_pose_tool(robot: Robot) -> Result:
++    return await flight_pose(robot)
++
++
+ @tool(
+     "hop",
+     "Pupper is attached under a drone. Ask for one short pilot-supervised hop: arm, climb to the height,"
+-    " hold, land, disarm. Before calling, tell the user what is about to happen, e.g. \"Asking the safety"
++    " hold, land, disarm. Pupper must be in its flight pose first (call flight_pose). Before calling, tell the user what is about to happen, e.g. \"Asking the safety"
+     " pilot for a half-metre hop for 3 seconds\"." + FLIGHT_RULES + " It replies at once: either accepted"
+     " (waiting up to 20 s for the safety pilot) or refused with the reason. Never retry a refusal unless the"
+     " user asks; tell them the reason. Call flight_status for the outcome.",
+diff --git a/robot/launch/gemini_pupper.launch.py b/robot/launch/gemini_pupper.launch.py
+index d8ccb50..fee4fc3 100644
+--- a/robot/launch/gemini_pupper.launch.py
++++ b/robot/launch/gemini_pupper.launch.py
+@@ -52,6 +52,7 @@ def gemini_controllers():
+         params[t.controller] = {"ros__parameters": {**kind, **controller_params(t, base)}}
+         if t.walks:  # a trick that walks in its own stance: its walking policy too
+             params[t.walk_controller] = {"ros__parameters": {**kind, **walk_policy_params(t, base)}}
++    params.update(flight_pose_params())
+     # The course config writes paths as $(find-pkg-share pkg)/...; the spawner's
+     # parameter file isn't substituted, so expand them here.
+     for entry in params.values():
+@@ -76,6 +77,21 @@ def gemini_controllers():
+     return [ExecuteProcess(cmd=["python3", "-u", str(spawn), str(TRICK_PARAMS), *params], output="both")]
+ 
+ 
++def flight_pose_params() -> dict:
++    """Flying Pupper (TA review): flight_pose_controller, loaded inactive like the tricks. robot_api
++    switches to it before a hop and refuses to leave it while the drone is armed. Its package is built
++    in ~/flight_stack/ros_ws (start.sh sources it); without it, nothing is added and hops are refused
++    ("Pupper is not in its flight pose")."""
++    from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
++
++    try:
++        share = Path(get_package_share_directory("flight_pose_controller"))
++    except PackageNotFoundError:
++        return {}
++    spec = yaml.safe_load((share / "config" / "flight_pose_controller.yaml").read_text())
++    return {"flight_pose_controller": spec["flight_pose_controller"]}
++
++
+ def camera_white_balance():
+     """Lab 5's fixed white balance (robot/camera_params.yaml) on the course's camera node.
+ 
+diff --git a/robot/robot_api.py b/robot/robot_api.py
+index b2991d8..0b1276d 100644
+--- a/robot/robot_api.py
++++ b/robot/robot_api.py
+@@ -86,6 +86,7 @@ LOCOMOTION_CONTROLLER = WALK_CONTROLLER
+ LOCOMOTION = "locomotion"  # the locomotion policy holds the legs (following or not)
+ MOTORS_IDLE = "motors idle"  # no controller holds the legs: Pupper lies down
+ FALLEN = "fallen"  # a tilt e-stop latched: the motors only damp until a safe stand-up
++FLIGHT_POSE = "flight pose"  # Flying Pupper (TA review): flight_pose_controller holds the legs still for a hop
+ # gemini_walk holds the default pose for init_duration, then fades the policy in
+ # over fade_in_duration (the course default controller's 2 s + 2 s); reference
+ # tricks are refused until then. WALK_READY_S (tricks.py) is that wait.
+@@ -450,6 +451,8 @@ class Robot:
+         trick's walking policy is that trick's state too."""
+         if controller is None:
+             return MOTORS_IDLE
++        if controller == FLIGHT_POSE_CONTROLLER:
++            return FLIGHT_POSE
+         for t in self.tricks.values():
+             if t.kind == "policy" and (t.controller == controller or (t.walks and t.walk_controller == controller)):
+                 return t
+diff --git a/robot/start.sh b/robot/start.sh
+index c2998c4..7c3cfd8 100755
+--- a/robot/start.sh
++++ b/robot/start.sh
+@@ -14,6 +14,10 @@ free_port() {  # stop whatever is serving port 8000 (an older robot server)
+   return 0
+ }
+ ROS="source /opt/ros/jazzy/setup.bash; source $HOME/pupperv3-monorepo/ros2_ws/install/local_setup.bash; export ROS_LOCALHOST_ONLY=1"
++# Flying Pupper (TA review): the flight pose controller, built in ~/flight_stack/ros_ws (flight_stack/ros/).
++# Without that build nothing changes: the launch simply doesn't load it, and every hop is refused.
++FLIGHT_WS="$HOME/flight_stack/ros_ws/install/local_setup.bash"
++[ -f "$FLIGHT_WS" ] && ROS="$ROS; source $FLIGHT_WS"
+ 
+ [ -f "$REPO/web/dist/index.html" ] || { echo "Missing $REPO/web/dist: run robot/setup.sh first (it builds the web app)"; exit 1; }
+ if [ $KIOSK = 1 ] && [ ! -s "$KEY_FILE" ]; then
+diff --git a/robot/test_flight_tools.py b/robot/test_flight_tools.py
+index b4ddad0..273b618 100644
+--- a/robot/test_flight_tools.py
++++ b/robot/test_flight_tools.py
+@@ -82,7 +82,8 @@ async def flight_tools() -> None:
+     rig = ready_rig()
+     try:
+         decls = {d["name"]: d for d in tools.declarations(rig.ts)}
+-        check("flight_status, hop and land are offered to Gemini", {"flight_status", "hop", "land"} <= set(decls),
++        check("flight_status, flight_pose, hop and land are offered to Gemini",
++              {"flight_status", "flight_pose", "hop", "land"} <= set(decls),
+               f"declared: {sorted(decls)}")
+         hop_d = decls["hop"]
+         check("hop's height is an enum with only 0.5 for now",
+@@ -212,6 +213,39 @@ async def flight_tools() -> None:
+     finally:
+         rig.close()
+ 
++    # flight_pose gets Pupper into the pose, and then hop's own check passes
++    rig = T.Rig()
++    try:
++        fake = FakeFlight()
++        flight.set_flight_client(fake)
++        rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "inactive"
++        rig.imu(tilt_deg=2)
++        res = await tools.call(rig.ts, "flight_pose", {})
++        check("flight_pose is accepted and queued", res.ok and "queued" in res.message, f"got {res}")
++        check("... and Pupper will be in the flight pose afterwards",
++              rig.ts.state_after_queue == flight.FLIGHT_POSE, f"state_after_queue {rig.ts.state_after_queue}")
++        await rig.settle()
++        check("... the flight pose controller holds the legs, and nothing else does",
++              rig.robot.active() == {flight.FLIGHT_POSE_CONTROLLER} or
++              [c for c in rig.robot.active() if c in rig.ts.leg_controllers] == [flight.FLIGHT_POSE_CONTROLLER],
++              f"active: {rig.robot.active()}")
++        check("... and robot.state_now is FLIGHT_POSE", rig.ts.state_now == flight.FLIGHT_POSE, f"{rig.ts.state_now}")
++        rig.imu(tilt_deg=2)  # the fake clock moved on while the pose settled; the real IMU streams all the time
++        ok, why = await flight.pupper_ready(rig.ts)
++        check("... so hop's Pupper check passes", ok, why)
++        res = await tools.call(rig.ts, "flight_pose", {})
++        check("asking again says it's already in the pose", res.ok and "already" in res.message, f"got {res}")
++        res = await tools.call(rig.ts, "move", {"direction": "forward", "duration": 1.0})
++        await rig.settle()
++        check("a move afterwards (drone not armed) leaves the pose for walking",
++              res.ok and T.LOCOMOTION_CONTROLLER in rig.robot.active(), f"got {res}; active {rig.robot.active()}")
++        rig.ts.following = True
++        res = await tools.call(rig.ts, "flight_pose", {})
++        check("flight_pose refuses while following, and says how to fix it",
++              not res.ok and "follow" in res.message, f"got {res}")
++    finally:
++        rig.close()
++
+     # Pupper busy: something queued
+     rig = ready_rig()
+     try:
+-- 
+2.50.1 (Apple Git-155)
+

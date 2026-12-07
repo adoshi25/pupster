@@ -1,0 +1,167 @@
+diff --git a/lab/part7_flight.py b/lab/part7_flight.py
+index a3fa018..28ce79f 100644
+--- a/lab/part7_flight.py
++++ b/lab/part7_flight.py
+@@ -24,6 +24,7 @@ from __future__ import annotations
+ import asyncio
+ import logging
+ import os
++import re
+ import sys
+ from pathlib import Path
+ 
+@@ -43,6 +44,37 @@ REPORT_EVERY_S = 0.5  # the supervisor needs a Pupper report younger than 2 s to
+ FLIGHT_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "HOLD", "LANDING"}  # a hop is under way
+ _reporter = None  # the task that keeps reporting Pupper's readiness during a hop
+ 
++# Pupper's own battery, read the way robot/server.py's /system/status does: the monorepo script
++# reads an ADC on the Pi's I2C bus and prints "Battery:\t<pct>%\t<volts>V" (flight_pose_options.md).
++PUPPER_BATTERY_SCRIPT = Path("/home/pi/pupperv3-monorepo/robot/utils/check_batt_voltage.py")  # = server.BATTERY_SCRIPT
++PUPPER_BATTERY_MIN_V = 17.5  # PROPOSAL (TA's call): 3.5 V/cell on the script's 5-cell pack, above its 16.5 V warning
++PUPPER_BATTERY_TIMEOUT_S = 3.0  # the script imports Blinka, which is slow-ish
++
++
++async def read_pupper_battery_v() -> tuple:
++    """(volts, "") or (None, why). Runs the monorepo script once, like server.py."""
++    if not PUPPER_BATTERY_SCRIPT.exists():
++        return None, f"can't read Pupper's battery ({PUPPER_BATTERY_SCRIPT} not found)"
++    try:
++        proc = await asyncio.create_subprocess_exec("python3", str(PUPPER_BATTERY_SCRIPT),
++                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
++        out, _ = await asyncio.wait_for(proc.communicate(), PUPPER_BATTERY_TIMEOUT_S)
++    except (OSError, asyncio.TimeoutError) as e:
++        return None, f"can't read Pupper's battery ({type(e).__name__})"
++    m = re.search(r"(\d+(?:\.\d+)?)V", out.decode(errors="replace"))
++    if proc.returncode != 0 or not m:
++        return None, f"can't read Pupper's battery (script exit {proc.returncode})"
++    return float(m.group(1)), ""
++
++
++_battery_reader = read_pupper_battery_v  # set_pupper_battery_reader() replaces it (desk tests)
++
++
++def set_pupper_battery_reader(reader) -> None:
++    """Use this async () -> (volts or None, why) instead of the monorepo script."""
++    global _battery_reader
++    _battery_reader = reader
++
+ 
+ def set_flight_client(client) -> None:
+     """Use this client (anything with status/hop/land/report_pupper) instead of the real one."""
+@@ -75,10 +107,11 @@ def _unavailable(e: Exception) -> str:
+ 
+ 
+ # ============================================================ what the robot does
+-async def pupper_ready(robot: Robot) -> tuple[bool, str]:
+-    """Is Pupper ready to be lifted? Flight pose held, nothing queued, not following, upright and still.
++async def pupper_ready(robot: Robot, check_battery: bool = False) -> tuple[bool, str]:
++    """Is Pupper ready to be lifted? Flight pose held, nothing queued, not following, upright and still,
++    and (before a hop, check_battery=True) Pupper's battery above PUPPER_BATTERY_MIN_V.
+ 
+-    Not checked yet (no API for them in this repo): ears off, Pupper's battery.
++    Not checked yet: ears off (no API in this repo; see flight_pose_options.md).
+     """
+     st = robot.status()
+     if st["queued"] or st["running"]:
+@@ -92,6 +125,15 @@ async def pupper_ready(robot: Robot) -> tuple[bool, str]:
+     ok, why = robot.upright()
+     if not ok:
+         return False, why
++    if check_battery:
++        volts, why = await _battery_reader()
++        if volts is None:
++            return False, why
++        if volts < 5.0:
++            return False, f"Pupper's battery reads {volts:.2f} V (wall power or no battery); it must fly on its battery"
++        if volts < PUPPER_BATTERY_MIN_V:
++            return False, f"Pupper's battery {volts:.2f} V is under {PUPPER_BATTERY_MIN_V:g} V; charge it first"
++        return True, f"flight pose, queue empty, upright and still, Pupper's battery {volts:.1f} V"
+     return True, "flight pose, queue empty, upright and still"
+ 
+ 
+@@ -101,6 +143,9 @@ def _status_words(s: dict) -> str:
+         parts.append(f"altitude {s['altitude_m']:.2f} m")
+     if s.get("battery_v") is not None:
+         parts.append(f"drone battery {s['battery_v']:.1f} V ({s.get('battery_v_per_cell')} V/cell)")
++    pack = s.get("pack") or {}
++    if pack.get("used_mah") is not None:
++        parts.append(f"{pack['used_mah']} of {pack.get('land_mark_mah')} mAh used from this pack")
+     if s.get("cooldown_s_left"):
+         parts.append(f"cooling down, {s['cooldown_s_left']:.0f} s left")
+     text = ", ".join(parts) + "."
+@@ -136,7 +181,7 @@ async def hop(robot: Robot, height: str, hold_seconds: float) -> Result:
+     if client is None:
+         return Result(False, "the flight code is not installed on this robot (flight_stack not found); nothing can fly")
+     # (2) Pupper's side of the preflight, reported to the supervisor (it refuses without a fresh "ready")
+-    ok, why = await pupper_ready(robot)
++    ok, why = await pupper_ready(robot, check_battery=True)  # the battery once, here; not in flight (a read error mustn't land it)
+     try:
+         client.report_pupper(ok, why)
+         if not ok:
+diff --git a/robot/test_flight_tools.py b/robot/test_flight_tools.py
+index 1a734e0..e8eab34 100644
+--- a/robot/test_flight_tools.py
++++ b/robot/test_flight_tools.py
+@@ -19,6 +19,16 @@ import part7_flight as flight  # noqa: E402
+ 
+ tools = T.tools
+ 
++BATTERY = {"volts": 19.5, "why": "", "reads": 0}  # Pupper's battery as the fake reader reports it
++
++
++async def fake_battery():
++    BATTERY["reads"] += 1
++    return (BATTERY["volts"], BATTERY["why"])
++
++
++flight.set_pupper_battery_reader(fake_battery)
++
+ 
+ class FakeFlight:
+     """Stands in for flight.service.FlightClient."""
+@@ -124,6 +134,7 @@ async def flight_tools() -> None:
+         fake = FakeFlight()
+         flight.set_flight_client(fake)
+         fake.state["state"] = "WAIT_AUTHORITY"
++        reads_before = BATTERY["reads"]
+         res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
+         n0 = sum(1 for c in fake.calls if c[0] == "pupper")
+         for _ in range(8):  # 4 s of (fake) time
+@@ -146,6 +157,37 @@ async def flight_tools() -> None:
+                 await T._real_sleep(0)
+         check("... and stops once the hop is over", sum(1 for c in fake.calls if c[0] == "pupper") == n2,
+               f"calls {fake.calls[-4:]}")
++        check("Pupper's battery is read once per hop request, not by the in-flight reporter",
++              BATTERY["reads"] == reads_before + 1, f"{BATTERY['reads'] - reads_before} reads")
++    finally:
++        rig.close()
++
++    # Pupper's battery (N5)
++    rig = ready_rig()
++    try:
++        fake = FakeFlight()
++        flight.set_flight_client(fake)
++        for volts, why, words, label in (
++                (17.4, "", "under 17.5 V", "a low Pupper battery refuses the hop, naming the limit"),
++                (None, "can't read Pupper's battery (script exit 1)", "can't read", "an unreadable battery refuses the hop"),
++                (0.3, "", "wall power", "a wall-power reading refuses the hop")):
++            BATTERY.update(volts=volts, why=why)
++            res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
++            check(label, not res.ok and words in res.message and not [c for c in fake.calls if c[0] == "hop"],
++                  f"got {res}")
++        BATTERY.update(volts=19.5, why="")
++        res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
++        check("... and a good one is reported to the supervisor with the voltage",
++              res.ok and "19.5 V" in [c for c in fake.calls if c[0] == "pupper"][-1][2], f"calls {fake.calls[-2:]}")
++        flight.PUPPER_BATTERY_SCRIPT, saved = Path("/nonexistent/check_batt_voltage.py"), flight.PUPPER_BATTERY_SCRIPT
++        v, why = await flight.read_pupper_battery_v()
++        flight.PUPPER_BATTERY_SCRIPT = saved
++        check("the real reader says so when the monorepo script isn't there (desk, laptop)",
++              v is None and "not found" in why, f"got {v}, {why}")
++        fake.state["pack"] = {"used_mah": 240, "land_mark_mah": 1430}
++        res = await tools.call(rig.ts, "flight_status", {})
++        check("flight_status mentions how much of this drone pack is used", "240 of 1430 mAh" in res.message,
++              f"got {res}")
+     finally:
+         rig.close()
+ 

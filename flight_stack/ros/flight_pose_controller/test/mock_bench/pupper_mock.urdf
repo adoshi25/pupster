@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<!-- Mock Pupper for the flight_pose_controller bench test: 12 leg joints with the real robot's
+     interface names (position, velocity, effort, kp, kd), on mock_components. No hardware. -->
+<robot name="pupper_mock">
+<link name="base_link"/>
+<link name="leg_front_r_1_link"/>
+<link name="leg_front_r_2_link"/>
+<link name="leg_front_r_3_link"/>
+<link name="leg_front_l_1_link"/>
+<link name="leg_front_l_2_link"/>
+<link name="leg_front_l_3_link"/>
+<link name="leg_back_r_1_link"/>
+<link name="leg_back_r_2_link"/>
+<link name="leg_back_r_3_link"/>
+<link name="leg_back_l_1_link"/>
+<link name="leg_back_l_2_link"/>
+<link name="leg_back_l_3_link"/>
+<joint name="leg_front_r_1" type="revolute"><parent link="base_link"/><child link="leg_front_r_1_link"/><axis xyz="1 0 0"/><limit lower="-3.2" upper="3.2" effort="3" velocity="30"/></joint>
+<joint name="leg_front_r_2" type="revolute"><parent link="base_link"/><child link="leg_front_r_2_link"/><axis xyz="1 0 0"/><limit lower="-3.2" upper="3.2" effort="3" velocity="30"/></joint>
+<joint name="leg_front_r_3" type="revolute"><parent link="base_link"/><child link="leg_front_r_3_link"/><axis xyz="1 0 0"/><limit lower="-3.2" upper="3.2" effort="3" velocity="30"/></joint>
+<joint name="leg_front_l_1" type="revolute"><parent link="base_link"/><child link="leg_front_l_1_link"/><axis xyz="1 0 0"/><limit lower="-3.2" upper="3.2" effort="3" velocity="30"/></joint>
+<joint name="leg_front_l_2" type="revolute"><parent link="base_link"/><child link="leg_front_l_2_link"/><axis xyz="1 0 0"/><limit lower="-3.2" upper="3.2" effort="3" velocity="30"/></joint>
+<joint name="leg_front_l_3" type="revolute"><parent link="base_link"/><child link="leg_front_l_3_link"/><axis xyz="1 0 0"/><limit lower="-3.2" upper="3.2" effort="3" velocity="30"/></joint>
+<joint name="leg_back_r_1" type="revolute"><parent link="base_link"/><child link="leg_back_r_1_link"/><axis xyz="1 0 0"/><limit lower="-3.2" upper="3.2" effort="3" velocity="30"/></joint>
+<joint name="leg_back_r_2" type="revolute"><parent link="base_link"/><child link="leg_back_r_2_link"/><axis xyz="1 0 0"/><limit lower="-3.2" upper="3.2" effort="3" velocity="30"/></joint>
+<joint name="leg_back_r_3" type="revolute"><parent link="base_link"/><child link="leg_back_r_3_link"/><axis xyz="1 0 0"/><limit lower="-3.2" upper="3.2" effort="3" velocity="30"/></joint>
+<joint name="leg_back_l_1" type="revolute"><parent link="base_link"/><child link="leg_back_l_1_link"/><axis xyz="1 0 0"/><limit lower="-3.2" upper="3.2" effort="3" velocity="30"/></joint>
+<joint name="leg_back_l_2" type="revolute"><parent link="base_link"/><child link="leg_back_l_2_link"/><axis xyz="1 0 0"/><limit lower="-3.2" upper="3.2" effort="3" velocity="30"/></joint>
+<joint name="leg_back_l_3" type="revolute"><parent link="base_link"/><child link="leg_back_l_3_link"/><axis xyz="1 0 0"/><limit lower="-3.2" upper="3.2" effort="3" velocity="30"/></joint>
+<ros2_control name="PupperMock" type="system">
+<hardware><plugin>mock_components/GenericSystem</plugin></hardware>
+<joint name="leg_front_r_1"><command_interface name="position"/><command_interface name="velocity"/><command_interface name="effort"/><command_interface name="kp"/><command_interface name="kd"/><state_interface name="position"><param name="initial_value">0.0</param></state_interface><state_interface name="velocity"/><state_interface name="kp"/><state_interface name="kd"/></joint>
+<joint name="leg_front_r_2"><command_interface name="position"/><command_interface name="velocity"/><command_interface name="effort"/><command_interface name="kp"/><command_interface name="kd"/><state_interface name="position"><param name="initial_value">0.9</param></state_interface><state_interface name="velocity"/><state_interface name="kp"/><state_interface name="kd"/></joint>
+<joint name="leg_front_r_3"><command_interface name="position"/><command_interface name="velocity"/><command_interface name="effort"/><command_interface name="kp"/><command_interface name="kd"/><state_interface name="position"><param name="initial_value">-1.6</param></state_interface><state_interface name="velocity"/><state_interface name="kp"/><state_interface name="kd"/></joint>
+<joint name="leg_front_l_1"><command_interface name="position"/><command_interface name="velocity"/><command_interface name="effort"/><command_interface name="kp"/><command_interface name="kd"/><state_interface name="position"><param name="initial_value">0.0</param></state_interface><state_interface name="velocity"/><state_interface name="kp"/><state_interface name="kd"/></joint>
+<joint name="leg_front_l_2"><command_interface name="position"/><command_interface name="velocity"/><command_interface name="effort"/><command_interface name="kp"/><command_interface name="kd"/><state_interface name="position"><param name="initial_value">-0.9</param></state_interface><state_interface name="velocity"/><state_interface name="kp"/><state_interface name="kd"/></joint>
+<joint name="leg_front_l_3"><command_interface name="position"/><command_interface name="velocity"/><command_interface name="effort"/><command_interface name="kp"/><command_interface name="kd"/><state_interface name="position"><param name="initial_value">1.6</param></state_interface><state_interface name="velocity"/><state_interface name="kp"/><state_interface name="kd"/></joint>
+<joint name="leg_back_r_1"><command_interface name="position"/><command_interface name="velocity"/><command_interface name="effort"/><command_interface name="kp"/><command_interface name="kd"/><state_interface name="position"><param name="initial_value">0.0</param></state_interface><state_interface name="velocity"/><state_interface name="kp"/><state_interface name="kd"/></joint>
+<joint name="leg_back_r_2"><command_interface name="position"/><command_interface name="velocity"/><command_interface name="effort"/><command_interface name="kp"/><command_interface name="kd"/><state_interface name="position"><param name="initial_value">0.9</param></state_interface><state_interface name="velocity"/><state_interface name="kp"/><state_interface name="kd"/></joint>
+<joint name="leg_back_r_3"><command_interface name="position"/><command_interface name="velocity"/><command_interface name="effort"/><command_interface name="kp"/><command_interface name="kd"/><state_interface name="position"><param name="initial_value">-1.6</param></state_interface><state_interface name="velocity"/><state_interface name="kp"/><state_interface name="kd"/></joint>
+<joint name="leg_back_l_1"><command_interface name="position"/><command_interface name="velocity"/><command_interface name="effort"/><command_interface name="kp"/><command_interface name="kd"/><state_interface name="position"><param name="initial_value">0.0</param></state_interface><state_interface name="velocity"/><state_interface name="kp"/><state_interface name="kd"/></joint>
+<joint name="leg_back_l_2"><command_interface name="position"/><command_interface name="velocity"/><command_interface name="effort"/><command_interface name="kp"/><command_interface name="kd"/><state_interface name="position"><param name="initial_value">-0.9</param></state_interface><state_interface name="velocity"/><state_interface name="kp"/><state_interface name="kd"/></joint>
+<joint name="leg_back_l_3"><command_interface name="position"/><command_interface name="velocity"/><command_interface name="effort"/><command_interface name="kp"/><command_interface name="kd"/><state_interface name="position"><param name="initial_value">1.6</param></state_interface><state_interface name="velocity"/><state_interface name="kp"/><state_interface name="kd"/></joint>
+</ros2_control>
+</robot>

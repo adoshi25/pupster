@@ -1,0 +1,8 @@
+{
+    "mass": 5.0,
+    "diagonal_size": 0.425,
+    "refVoltage": 24.18,
+    "maxVoltage": 25.2,
+    "refCurrent": 45.0,
+    "hoverThrOut": 0.45
+}

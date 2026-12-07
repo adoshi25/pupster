@@ -1,0 +1,69 @@
+# proposed.parm: safety-list values that differ from live_lab1.parm.
+# PROPOSALS for the student: review each, load in the ground station, then export golden.parm.
+# Lines marked CHANNEL LAYOUT NOT SETTLED wait for the transmitter's switch layout.
+
+# RC_OVERRIDE_TIME: live 3 -> 1. A dead supervisor hands throttle back to the pilot's stick after 1 s (default 3 s).
+RC_OVERRIDE_TIME,1
+# RC7_OPTION: live 0 -> 46 [CHANNEL LAYOUT NOT SETTLED]. Authority switch, RC Override Enable. ArduPilot ignores the Pi unless the pilot allows it.
+RC7_OPTION,46
+# RC6_OPTION: live 0 -> 31 [CHANNEL LAYOUT NOT SETTLED]. Kill switch, Motor Emergency Stop (or 165 Arm/Emergency Stop, a team choice).
+RC6_OPTION,31
+# FLTMODE_CH: live 6 -> 5 [CHANNEL LAYOUT NOT SETTLED]. The pilot's flight mode switch; the supervisor never overrides it.
+FLTMODE_CH,5
+# RC5_OPTION: live 153 -> 0 [CHANNEL LAYOUT NOT SETTLED]. The mode switch's channel can't also carry an aux function, or ArduPilot refuses to arm ("Mode channel and RC5_OPTION conflict"). The board has 153 (Arm/Disarm switch) on ch5.
+RC5_OPTION,0
+# FLTMODE3: live 0 -> 2. Mode switch middle = AltHold (the hop mode); slot 3 or 4 depending on the switch PWM, so both are set.
+FLTMODE3,2
+# FLTMODE6: live 2 -> 9. Mode switch high = Land.
+FLTMODE6,9
+# FS_GCS_ENABLE: live 0 -> 5. GCS failsafe always lands when the supervisor's heartbeats stop.
+FS_GCS_ENABLE,5
+# FS_GCS_TIMEOUT: live 5 -> 2. Land 2 s after the last heartbeat (default 5 s; minimum 2 s).
+FS_GCS_TIMEOUT,2
+# FS_THR_ENABLE: live 1 -> 3. Radio failsafe always lands (no GPS, so no RTL).
+FS_THR_ENABLE,3
+# RC_FS_TIMEOUT: live 1 -> 0.2. Radio failsafe 0.2 s after the last RC input (default 1 s). The supervisor leaves 0.35 s gaps between overrides because ArduPilot counts each override as RC input; with the default 1 s a lost radio stays hidden while it overrides (D-radio-1).
+RC_FS_TIMEOUT,0.2
+# BATT_FS_VOLTSRC: live 0 -> 1. Judge the voltage failsafes on the sag-compensated (resting estimate, V + I x R) voltage, so load sag doesn't trip them. Needs a calibrated current sensor.
+BATT_FS_VOLTSRC,1
+# BATT_LOW_TIMER: live 10 -> 5. Voltage must stay low 5 s (default 10) before the voltage failsafe; capacity failsafes are immediate.
+BATT_LOW_TIMER,5
+# BATT_LOW_MAH: live 0 -> 1300. Low failsafe when less than 1300 mAh (25%) remains, i.e. 75% used; the supervisor lands first at 70%.
+BATT_LOW_MAH,1300
+# BATT_CRT_MAH: live 0 -> 780. Critical failsafe at 780 mAh (15%) remaining. Must be below BATT_LOW_MAH.
+BATT_CRT_MAH,780
+# BATT_ARM_VOLT: live 0 -> 24. Refuse to arm under 4.0 V/cell (raw, at rest), matching the supervisor's arm threshold.
+BATT_ARM_VOLT,24
+# BATT_ARM_MAH: live 0 -> 1700. Refuse to arm with under 1700 mAh remaining by the FC's count (the supervisor needs 1760, i.e. the 1560 left at the land mark plus a 200 mAh hop). The counter resets only on reboot, so reboot the FC (unplug its USB) on every pack swap.
+BATT_ARM_MAH,1700
+# FENCE_ENABLE: live 0 -> 1. Fence on.
+FENCE_ENABLE,1
+# FENCE_TYPE: live 7 -> 1. Altitude ceiling only (bit 0), since there may be no GPS.
+FENCE_TYPE,1
+# FENCE_ALT_MAX: live 100 -> 2. A low ceiling for tests, above the supervisor's 1.5 m test ceiling and at the tether's length.
+FENCE_ALT_MAX,2
+# FS_OPTIONS: live 16 -> 0. The 4.7.3 default is 16, "continue if in pilot controlled modes on GCS failsafe". AltHold counts as pilot controlled, so with 16 a dead supervisor never makes ArduPilot land (seen in SITL - "GCS Failsafe - Continuing Pilot Control"). 0 makes the GCS failsafe land.
+FS_OPTIONS,0
+# FENCE_MARGIN: live 2 -> 1. Avoidance stops climbs at FENCE_ALT_MAX minus this. The default 2 with a 2 m fence leaves 0 m, so AltHold would never climb (found in SITL 4.7.3). 1 is the minimum, giving a 1.0 m hard stop.
+FENCE_MARGIN,1
+# FENCE_ACTION: live 1 -> 2. Fence breach = always Land.
+FENCE_ACTION,2
+# LAND_SPD_MS: live 0.5 -> 0.35. Slow final descent in LAND, 0.35 m/s (old LAND_SPEED 35 cm/s; 4.7's LAND_SPD_MS is in m/s).
+LAND_SPD_MS,0.35
+# ATC_ANGLE_MAX: live 30 -> 20. Max lean the pilot can command, 20 degrees (live 30). Keeps corrections gentle with Pupper hanging below; the supervisor lands above 30.
+ATC_ANGLE_MAX,20
+# ARMING_SKIPCHK: live 1028 -> 0. All arming checks on (4.7 inverts this into a list of checks to SKIP, so 0 there).
+ARMING_SKIPCHK,0
+# LOG_BACKEND_TYPE: live 0 -> 2. Log to the board's onboard flash (Block). It was 0 (no logs) on the board. Every hover and hop needs a .bin log for tuning and for checking what happened.
+LOG_BACKEND_TYPE,2
+
+# Not on this firmware:
+#   AFS_ENABLE: not on this firmware (optional, fine)
+
+# Channel layout (flight.params.channels): on the board now:
+#   FLTMODE_CH is 6 but config.py mode_channel is 5
+#   config.py kill_channel 6 has RC6_OPTION 0 (nothing), not 31 or 165
+#   config.py authority_channel 7 has RC7_OPTION 0 (nothing), not 46
+#   RC5_OPTION 153 (Arm/Disarm) can arm, disarm or stop the motors from ch5: keep it only if the team wants that switch (the supervisor doesn't watch it)
+# after these changes:
+#   no problems

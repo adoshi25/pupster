@@ -1,0 +1,339 @@
+diff --git a/robot/flight_guard.py b/robot/flight_guard.py
+new file mode 100644
+index 0000000..1614cbc
+--- /dev/null
++++ b/robot/flight_guard.py
+@@ -0,0 +1,143 @@
++#!/usr/bin/env python3
++"""Run by stop.sh before it relaxes the legs: land the drone first, or refuse while it is armed.
++
++Stopping the robot stack relaxes Pupper's legs. With the drone armed or flying,
++that must not happen. So:
++- no flight service running (no state file): nothing can be flying, go ahead (exit 0);
++- service running and the drone disarmed with no hop under way: go ahead (exit 0);
++- a hop under way: ask the supervisor to land, then wait (default 60 s) until the
++  drone reports disarmed; go ahead only then;
++- the pilot has control (PASSIVE) and it is armed: wait for the pilot to land;
++- the service file exists but the service doesn't answer: assume it is flying and refuse;
++- still armed (or unknown) after the wait: refuse (exit 1). stop.sh then does nothing.
++
++`--drone-is-disarmed` skips the check, for a person who can see the drone is on
++the ground and disarmed (e.g. the flight service is hung). Standard library only,
++so it runs with whatever python3 stop.sh finds.
++"""
++
++from __future__ import annotations
++
++import argparse
++import ipaddress
++import json
++import os
++import sys
++import time
++import urllib.error
++import urllib.request
++from pathlib import Path
++from typing import Callable, Optional
++
++HOP_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "HOLD", "LANDING"}  # same as lab/part7_flight.py
++HERE = Path(__file__).resolve().parent
++
++
++def candidate_state_files() -> list:
++    env = os.environ.get("FLIGHT_SERVICE_FILE")
++    if env:
++        return [Path(env)]
++    dirs = [os.environ.get("FLIGHT_STACK_DIR"), HERE.parent / "flight_stack", HERE.parent.parent / "flight_stack",
++            Path.home() / "flight_stack"]
++    return [Path(d) / "run" / "service.json" for d in dirs if d]
++
++
++class Unavailable(RuntimeError):
++    pass
++
++
++class Client:
++    """Minimal client for flight.service (same state file format: host, port, token)."""
++
++    def __init__(self, state_file: Path, timeout_s: float = 2.0) -> None:
++        self.state_file, self.timeout_s = state_file, timeout_s
++
++    def _call(self, method: str, path: str) -> dict:
++        try:
++            info = json.loads(self.state_file.read_text())
++            host, port, token = info["host"], int(info["port"]), info["token"]
++        except (OSError, ValueError, KeyError) as e:
++            raise Unavailable(f"can't read {self.state_file}: {e}") from None
++        if not ipaddress.ip_address(host).is_loopback:
++            raise Unavailable(f"refusing non-loopback address {host}")
++        req = urllib.request.Request(f"http://{host}:{port}{path}", method=method,
++                                     data=b"{}" if method == "POST" else None,
++                                     headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
++        try:
++            with urllib.request.urlopen(req, timeout=self.timeout_s) as r:
++                return json.loads(r.read())
++        except urllib.error.HTTPError as e:
++            try:
++                return json.loads(e.read())
++            except ValueError:
++                raise Unavailable(f"HTTP {e.code}") from None
++        except (urllib.error.URLError, OSError, ValueError) as e:
++            raise Unavailable(str(e)) from None
++
++    def status(self) -> dict:
++        return self._call("GET", "/status")
++
++    def land(self) -> dict:
++        return self._call("POST", "/land")
++
++
++def safe_to_stop(s: dict) -> bool:
++    """Only an explicit armed=False with no hop under way counts (unknown counts as armed)."""
++    return s.get("armed") is False and s.get("state") not in HOP_STATES
++
++
++def guard(client: Optional[Client], *, wait_s: float = 60.0, out: Callable[[str], None] = print,
++          clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> int:
++    if client is None:
++        out("flight guard: no flight service running; OK to stop")
++        return 0
++    try:
++        s = client.status()
++    except Unavailable as e:
++        out(f"flight guard: REFUSED. The flight service file exists but the service isn't answering ({e}). "
++            "Assuming the drone may be flying. Land it with the transmitter, then run "
++            "stop.sh --drone-is-disarmed once you can see it is disarmed.")
++        return 1
++    if safe_to_stop(s):
++        out(f"flight guard: drone disarmed ({s.get('state')}); OK to stop")
++        return 0
++    if s.get("state") in HOP_STATES:
++        try:
++            out(f"flight guard: hop under way ({s.get('state')}); asking the supervisor to land: "
++                f"{client.land().get('message')}")
++        except Unavailable as e:
++            out(f"flight guard: land request failed ({e})")
++    else:
++        out(f"flight guard: drone armed or unknown ({s.get('state')}, armed={s.get('armed')}); "
++            "waiting for the safety pilot to land and disarm")
++    deadline = clock() + wait_s
++    while clock() < deadline:
++        sleep(0.5)
++        try:
++            s = client.status()
++        except Unavailable:
++            continue
++        if safe_to_stop(s):
++            out(f"flight guard: drone disarmed ({s.get('state')}); OK to stop")
++            return 0
++    out(f"flight guard: REFUSED. After {wait_s:.0f} s the drone is still {s.get('state')} "
++        f"(armed={s.get('armed')}). Pupper's legs stay as they are. Land and disarm with the transmitter, "
++        "then run stop.sh again.")
++    return 1
++
++
++def main(argv=None) -> int:
++    ap = argparse.ArgumentParser(description="Land the drone (or refuse) before stopping the robot.")
++    ap.add_argument("--drone-is-disarmed", action="store_true",
++                    help="skip the check: a person can see the drone is on the ground and disarmed")
++    ap.add_argument("--wait", type=float, default=60.0, help="seconds to wait for disarm (default 60)")
++    args = ap.parse_args(argv)
++    if args.drone_is_disarmed:
++        print("flight guard: skipped (--drone-is-disarmed: a person confirmed the drone is disarmed)")
++        return 0
++    state_file = next((p for p in candidate_state_files() if p.exists()), None)
++    return guard(Client(state_file) if state_file else None, wait_s=args.wait)
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/robot/stop.sh b/robot/stop.sh
+index d2a3032..720406a 100755
+--- a/robot/stop.sh
++++ b/robot/stop.sh
+@@ -1,6 +1,9 @@
+ #!/bin/bash
+ # Stop Gemini Pupper: relax the motors, stop the app, server and robot stack,
+ # and bring back the robot's normal screen app.
++# First: if the drone is armed or flying, land it (or refuse) before the legs relax.
++# `stop.sh --drone-is-disarmed` skips this when you can see the drone is down and disarmed.
++python3 "$(dirname "$0")/flight_guard.py" "$@" || { echo "not stopped: the drone may be armed (see above)"; exit 1; }
+ curl -s -m 3 -X POST localhost:8000/stop/immediate >/dev/null
+ curl -s -m 3 -X POST localhost:8000/walking/deactivate >/dev/null && sleep 2
+ free_port() {  # stop whatever is serving port 8000 (an older robot server)
+diff --git a/robot/test_flight_guard.py b/robot/test_flight_guard.py
+new file mode 100644
+index 0000000..21e2bf8
+--- /dev/null
++++ b/robot/test_flight_guard.py
+@@ -0,0 +1,170 @@
++#!/usr/bin/env python3
++"""Desk tests for robot/flight_guard.py (what stop.sh runs first). Nothing flies, nothing moves.
++
++    python3 robot/test_flight_guard.py
++"""
++
++from __future__ import annotations
++
++import json
++import sys
++import tempfile
++import threading
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import flight_guard as G  # noqa: E402
++
++PASS = FAIL = 0
++
++
++def check(name, ok, why=""):
++    global PASS, FAIL
++    if ok:
++        PASS += 1
++        print(f"  ok    {name}")
++    else:
++        FAIL += 1
++        print(f"  FAIL  {name}: {why}")
++
++
++class FakeClient:
++    """Plays back a list of status replies; land() records the call and can change the script."""
++
++    def __init__(self, statuses, after_land=None, fail_status=False):
++        self.statuses, self.after_land, self.fail_status = list(statuses), after_land, fail_status
++        self.landed = 0
++
++    def status(self):
++        if self.fail_status:
++            raise G.Unavailable("connection refused")
++        return self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
++
++    def land(self):
++        self.landed += 1
++        if self.after_land is not None:
++            self.statuses = list(self.after_land)
++        return {"ok": True, "message": "landing now"}
++
++
++def run(client, wait_s=5.0):
++    t = [0.0]
++    lines = []
++    rc = G.guard(client, wait_s=wait_s, out=lines.append, clock=lambda: t[0],
++                 sleep=lambda s: t.__setitem__(0, t[0] + s))
++    return rc, " | ".join(lines)
++
++
++def unit():
++    print("flight_guard decisions")
++    rc, txt = run(None)
++    check("no flight service: OK to stop", rc == 0, txt)
++
++    rc, txt = run(FakeClient([{"state": "READY", "armed": False}]))
++    check("disarmed and READY: OK to stop", rc == 0, txt)
++
++    c = FakeClient([{"state": "HOLD", "armed": True}],
++                   after_land=[{"state": "LANDING", "armed": True}] * 4 + [{"state": "LANDED", "armed": False}])
++    rc, txt = run(c)
++    check("hop under way: asks to land, waits, then OK", rc == 0 and c.landed == 1 and "landing now" in txt, txt)
++
++    c = FakeClient([{"state": "HOLD", "armed": True}], after_land=[{"state": "LANDING", "armed": True}])
++    rc, txt = run(c, wait_s=3)
++    check("still armed after the wait: REFUSED", rc == 1 and "REFUSED" in txt and "legs stay" in txt, txt)
++
++    c = FakeClient([{"state": "PASSIVE", "armed": True}] * 3 + [{"state": "PASSIVE", "armed": False}])
++    rc, txt = run(c)
++    check("pilot has control: no land request, waits for disarm", rc == 0 and c.landed == 0, txt)
++
++    rc, txt = run(FakeClient([{"state": "READY", "armed": None}]), wait_s=2)
++    check("armed unknown counts as armed: REFUSED", rc == 1, txt)
++
++    c = FakeClient([{"state": "WAIT_AUTHORITY", "armed": False}], after_land=[{"state": "READY", "armed": False}])
++    rc, txt = run(c)
++    check("hop waiting for the pilot: cancelled, then OK", rc == 0 and c.landed == 1, txt)
++
++    rc, txt = run(FakeClient([], fail_status=True))
++    check("service file exists but no answer: REFUSED (assume flying)",
++          rc == 1 and "REFUSED" in txt and "--drone-is-disarmed" in txt, txt)
++
++    check("escape hatch: --drone-is-disarmed skips the check", G.main(["--drone-is-disarmed"]) == 0)
++
++
++def over_http():
++    """The real Client against a tiny local server that speaks like flight.service."""
++    print("flight_guard client over HTTP (127.0.0.1)")
++    state = {"state": "HOLD", "armed": True}
++    seen = []
++
++    class H(BaseHTTPRequestHandler):
++        def log_message(self, *a):
++            pass
++
++        def _reply(self, code, body):
++            data = json.dumps(body).encode()
++            self.send_response(code)
++            self.send_header("Content-Type", "application/json")
++            self.send_header("Content-Length", str(len(data)))
++            self.end_headers()
++            self.wfile.write(data)
++
++        def _authed(self):
++            if self.headers.get("Authorization") != "Bearer tok":
++                self._reply(401, {"ok": False, "message": "bad token"})
++                return False
++            return True
++
++        def do_GET(self):
++            seen.append(("GET", self.path))
++            if self._authed():
++                self._reply(200, state)
++
++        def do_POST(self):
++            seen.append(("POST", self.path))
++            self.rfile.read(int(self.headers.get("Content-Length", 0)))
++            if self._authed():
++                state.update({"state": "LANDED", "armed": False})
++                self._reply(200, {"ok": True, "message": "landing now"})
++
++    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
++    threading.Thread(target=srv.serve_forever, daemon=True).start()
++    try:
++        with tempfile.TemporaryDirectory() as d:
++            f = Path(d) / "service.json"
++            f.write_text(json.dumps({"host": "127.0.0.1", "port": srv.server_address[1], "token": "tok"}))
++            rc, txt = run(G.Client(f))
++            check("lands through POST /land, then sees disarmed", rc == 0 and ("POST", "/land") in seen, txt)
++            f.write_text(json.dumps({"host": "10.0.0.5", "port": 1, "token": "tok"}))
++            rc, txt = run(G.Client(f))
++            check("non-loopback address refused (treated as not answering)", rc == 1, txt)
++    finally:
++        srv.shutdown()
++
++
++def stop_sh():
++    print("stop.sh")
++    text = (Path(__file__).resolve().parent / "stop.sh").read_text()
++    lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
++    guard_i = next((i for i, ln in enumerate(lines) if "flight_guard.py" in ln), None)
++    first_action = next(i for i, ln in enumerate(lines) if "curl" in ln or "pkill" in ln)
++    check("stop.sh runs flight_guard.py before anything else", guard_i is not None and guard_i < first_action,
++          f"guard line {guard_i}, first action {first_action}")
++    check("stop.sh exits if the guard refuses", guard_i is not None and "exit 1" in lines[guard_i])
++
++
++def main():
++    unit()
++    print()
++    over_http()
++    print()
++    stop_sh()
++    print()
++    if FAIL:
++        print(f"{FAIL} check(s) failed, {PASS} passed.")
++        raise SystemExit(1)
++    print(f"All {PASS} flight guard checks passed. (Desk tests only: nothing has flown.)")
++
++
++if __name__ == "__main__":
++    main()
