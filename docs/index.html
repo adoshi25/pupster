@@ -228,13 +228,14 @@ footer p{max-width:380px}
 .credits{margin-top:22px}.credits .team{margin-top:0}.credits .thanks{margin-top:12px}
 .school{margin-top:8px;font-size:clamp(17px,1.3vw,20px);color:var(--ink,#111)}
 .team{line-height:2.1}.team .lead{color:var(--red);font-size:.75em;margin-left:2px}.leadnote{margin-top:6px;font-size:clamp(17px,1.3vw,20px);color:var(--ink,#111)}.leadnote sup{color:var(--red);vertical-align:baseline;font-size:1em;margin-right:1px}
+#ask{padding-bottom:var(--s3)}#ask+#film{border-top:0;padding-top:0}
 </style>
 </head>
 <body>
 <script>document.documentElement.classList.add('js')</script>
 <nav id="nav" aria-label="Sections">
   <div class="wrap">
-    <div class="links"><a href="#vision">Vision</a><a href="#film" id="toFilm">Demo video</a><a href="#cad">Design</a><a href="#parts">Hardware</a><a href="#build">Build</a><a href="#gemini">Gemini Pupper</a><a href="https://github.com/adoshi25/pupster/tree/main">GitHub ↗</a></div>
+    <div class="links"><a href="#film" id="toFilm">Demo video</a><a href="#vision">Vision</a><a href="#cad">Design</a><a href="#parts">Hardware</a><a href="#build">Build</a><a href="#gemini">Gemini Pupper</a><a href="https://github.com/adoshi25/pupster/tree/main">GitHub ↗</a></div>
   </div>
 </nav>
 
@@ -255,6 +256,12 @@ footer p{max-width:380px}
       <blockquote>Is it possible to build the <em>Tesla Roadster</em> of flying robot dogs?</blockquote>
     </div>
 </div></section>
+<section id="film">
+  <div class="wrap">
+    <div class="media yt rv"><iframe src="https://www.youtube-nocookie.com/embed/Nn7L_QvtuWE?rel=0" title="Pupster demo video" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+  </div>
+</section>
+
 <section id="vision">
   <div class="wrap">
     <div class="head rv"><div><span class="num">01</span><h2><em>Vision</em></h2></div></div>
@@ -305,16 +312,10 @@ footer p{max-width:380px}
   </div>
 </section>
 
-<section id="film">
-  <div class="wrap">
-    <div class="head rv"><div><span class="num">02</span><h2>Demo <em>video</em></h2></div></div>
-    <div class="media yt rv"><iframe src="https://www.youtube-nocookie.com/embed/Nn7L_QvtuWE?rel=0" title="Pupster demo video" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
-  </div>
-</section>
 
 <section id="cad">
   <div class="wrap">
-    <div class="head rv"><div><span class="num">03</span><h2><em>Design</em></h2></div></div>
+    <div class="head rv"><div><span class="num">02</span><h2><em>Design</em></h2></div></div>
     <div class="two">
       <div class="cad rv"><div class="stage3d" id="cadA" aria-label="3D model of the Pupper quadruped, drag to rotate"><span class="tag">Original</span><span class="hint">Drag to turn</span></div>
         <div class="row"><div><h3>Pupper quadruped</h3><p>The robot as designed by the Stanford CS123 team.</p></div>
@@ -328,7 +329,7 @@ footer p{max-width:380px}
 
 <section id="parts">
   <div class="wrap">
-    <div class="head rv"><div><span class="num">04</span><h2><em>Hardware</em></h2></div>
+    <div class="head rv"><div><span class="num">03</span><h2><em>Hardware</em></h2></div>
 </div>
     <div class="hw rv">
       <div class="hwleft">
@@ -343,7 +344,7 @@ footer p{max-width:380px}
 
 <section id="build">
   <div class="wrap">
-    <div class="head rv"><div><span class="num">05</span><h2>Build it <em>yourself</em></h2></div></div>
+    <div class="head rv"><div><span class="num">04</span><h2>Build it <em>yourself</em></h2></div></div>
     <ol class="steps">
       <li class="rv"><div><h3>Get the parts</h3><p>Order everything in the hardware list. Charge both 6S packs on the balance charger (about an hour each) and check every cell before the first flight: one of ours arrived with a cell at 1.52 V.</p><div class="pics"><figure><span class="ph"><img src="media/parts/lipo.png" alt="6S 5200 mAh LiPo" loading="lazy"></span><figcaption>6S 5200 mAh LiPo</figcaption></figure><figure><span class="ph"><img src="media/parts/charger.png" alt="C150 charger" loading="lazy"></span><figcaption>C150 charger</figcaption></figure><figure><span class="ph"><img src="media/parts/chargelead.png" alt="XT90 charge lead" loading="lazy"></span><figcaption>XT90 charge lead</figcaption></figure></div></div>
         <div class="links"><span class="lbl">Links</span><a class="chip" href="#parts">Parts list ↑</a><a class="chip" href="https://www.amazon.com/dp/B0D2Y26G4Q">6S 5200 mAh LiPo ↗</a><a class="chip" href="https://www.amazon.com/dp/B0H6J7DZL2">C150 charger ↗</a><a class="chip" href="https://www.amazon.com/dp/B09WMCCG28">XT90 charge lead ↗</a></div></li>
@@ -382,7 +383,7 @@ footer p{max-width:380px}
 
 <section id="gemini">
   <div class="wrap">
-    <div class="head rv"><div><span class="num">06</span><h2>Gemini <em>Pupper</em></h2></div>
+    <div class="head rv"><div><span class="num">05</span><h2>Gemini <em>Pupper</em></h2></div>
       <p>Talk to Pupper and it flies. Gemini Live calls a <em>hop</em> tool on Pupper's Raspberry Pi; our flight service turns it into one short, bounded hop, and a safety pilot confirms with a switch.</p></div>
     <div class="gem">
       <div class="rv">
@@ -423,7 +424,7 @@ cd ~/gemini_pupper &amp;&amp; robot/start.sh --kiosk</code></pre></div>
 
 <section id="code">
   <div class="wrap">
-    <div class="head rv"><div><span class="num">07</span><h2>Code &amp; <em>CAD</em></h2></div>
+    <div class="head rv"><div><span class="num">06</span><h2>Code &amp; <em>CAD</em></h2></div>
       <p>Gemini Pupper was created by Peng Xu (Google DeepMind) for CS123; Pupper by the CS123 team. Our flight additions are in the pupster repo.</p></div>
     <div class="links4 rv">
       <a class="card" href="https://github.com/adoshi25/pupster/tree/main"><small>GitHub ↗</small><b>adoshi25/pupster</b></a>
